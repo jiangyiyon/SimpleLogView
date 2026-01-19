@@ -79,7 +79,7 @@ View updates
 **Performance Benefits:**
 - **Memory Efficiency**: Only keeps visible rows in memory (e.g., 100-500 rows)
 - **Fast Startup**: Begins displaying data immediately, not after full file load
-- **Scalability**: Handles files of any size (tested up to 10GB)
+- **Scalability**: Handles files up to 70MB (per spec requirement)
 - **Responsive UI**: File reading can be moved to worker thread
 
 **Implementation Strategy:**
@@ -124,11 +124,19 @@ private:
 4. Track file position with `QFile::pos()` for seeking
 5. Implement `canFetchMore()` to check if more data available
 6. Implement `fetchMore()` to load next chunk on scroll
+7. Show loading progress dialog with minimum update frequency of 1 second
+8. Support files up to 70MB in size
 
 **Threading Considerations:**
 - File reading should happen in QThread worker
 - Use signals to transfer data chunks to main thread
 - Model updates must be in GUI thread (use QMetaObject::invokeMethod or queued connections)
+- No real-time "tail -f" monitoring required per spec
+
+**Loading Progress:**
+- Display loading dialog during file load
+- Update progress at minimum frequency of 1 second
+- Show lines loaded vs total lines
 
 ### Alternatives Considered
 
@@ -413,9 +421,10 @@ Based on constitution requirements and research findings, the following design p
 
 **Implementation:**
 - `IFilterCriteria`: Interface for filter components
-- `CompositeFilter`: Combines multiple filters with AND/OR logic
+- `CompositeFilter`: Combines multiple filters with AND logic only (no OR per spec)
 - `LevelFilter`: Concrete filter for log levels
 - `TagFilter`: Concrete filter for tags
+- Filter logic: All active filters must match (AND), OR logic not required
 
 #### Increment 4.0: Display Customization (P3)
 

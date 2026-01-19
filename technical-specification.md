@@ -270,10 +270,9 @@ public:
     bool regex_filter_enabled;
     bool regex_case_sensitive;
     QColor regex_highlight_color;
-    
+
     enum class CombinationLogic {
-        AND,   // 所有筛选条件必须匹配
-        OR     // 任一筛选条件匹配即可
+        AND   // 所有筛选条件必须匹配（仅支持AND，无需OR）
     };
     CombinationLogic logic;
 };

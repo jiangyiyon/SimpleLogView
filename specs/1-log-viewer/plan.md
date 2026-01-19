@@ -20,7 +20,7 @@ Technical approach follows Qt idioms with a dedicated Presenter layer implementi
 **Testing**: Google Test framework, Qt Test for UI components
 **Target Platform**: Windows 10+, cross-platform compatible (Linux, macOS)
 **Project Type**: Single desktop application (Qt Widgets)
-**Performance Goals**: 5MB file load ≤ 3 seconds, filter response ≤ 500ms, UI response ≤ 100ms, memory ≤ 1.5x file size
+**Performance Goals**: 5MB file load ≤ 3 seconds, filter response ≤ 500ms, UI response ≤ 100ms, memory ≤ 1.5x file size, max file size 70MB, loading progress update ≥ 1 second frequency
 **Constraints**: Google C++ Style Guide, MVP architecture pattern, design pattern compliance (Observer, Strategy, Composite, Mediator, Memento)
 **Scale/Scope**: 5MB log files (10k-100k lines), 100k+ row table display, real-time filtering, incremental delivery (4 increments over 8 weeks)
 
@@ -209,7 +209,7 @@ Technical approach follows Qt idioms with a dedicated Presenter layer implementi
 - Format: Pure text UTF-8 (spec requirement)
 - Parser: Custom parser for `[LEVEL]TIME[PID,TID] tag:TAG MESSAGE`
 - Loading: Chunked QFile + QTextStream, lazy population
-- Monitoring: QFileSystemWatcher for real-time updates
+- Monitoring: No real-time "tail -f" monitoring required
 
 **Justification**: All log processing requirements met with efficient UTF-8 handling and chunked loading.
 
@@ -231,6 +231,7 @@ Technical approach follows Qt idioms with a dedicated Presenter layer implementi
 - Pattern: Strategy pattern for pluggable search algorithms
 - Composition: Composite pattern for multi-condition filters
 - Highlighting: Decorator pattern for text highlighting
+- Filter Logic: AND logic only (all active filters must match), OR logic not required
 
 **Justification**: All search and filtering requirements met with design patterns and PCRE support.
 

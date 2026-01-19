@@ -216,13 +216,15 @@ Follow the incremental delivery plan defined in [plan.md](plan.md):
 2. Implement `SearchCommand` (Command pattern)
 3. Implement regex input validation
 4. Implement text highlighting with Decorator pattern
-5. Add regex filter to existing filtering system
+5. Add regex filter to existing filtering system (AND logic only)
+6. Implement loading progress dialog with ≥1 second update frequency
 
 **Acceptance Criteria**:
 - Support PCRE regex syntax
 - Search within ≤ 500ms
 - Highlight regex matches with custom color
 - Handle invalid regex with error dialog
+- Filter combinations use AND logic (all filters must match)
 
 #### Phase 3: Filter System (Weeks 5-6)
 
@@ -232,14 +234,15 @@ Follow the incremental delivery plan defined in [plan.md](plan.md):
 **Tasks**:
 1. Implement `CompositeFilter` (Composite pattern)
 2. Implement `LevelFilterStrategy` and `TagFilterStrategy`
-3. Implement multi-condition filter combination (AND/OR logic)
+3. Implement multi-condition filter combination (AND logic only, no OR)
 4. Add real-time filtering (immediate response < 500ms)
 
 **Acceptance Criteria**:
 - Filter by level (multiple selection)
 - Filter by tag (multiple selection)
-- Combine filters with AND/OR logic
+- Combine filters with AND logic (all filters must match)
 - Real-time filter updates
+- No OR logic implementation required per spec
 
 #### Phase 4: Display Customization (Weeks 7-8)
 
@@ -251,12 +254,15 @@ Follow the incremental delivery plan defined in [plan.md](plan.md):
 2. Implement `ColorScheme` with QSettings persistence
 3. Implement theme switching (dark/light)
 4. Implement high-DPI asset support (@2x naming)
+5. Ensure no export functionality for filtered results (per spec requirement)
+6. Ensure no "tail -f" real-time monitoring (per spec requirement)
 
 **Acceptance Criteria**:
 - Save/restore window geometry and state
 - Persist column widths and sort orders
 - Support custom color schemes
 - High-DPI support across different displays
+- Filter criteria not persisted (use defaults on startup)
 
 ---
 
@@ -290,6 +296,8 @@ ctest -V
 # Output should show:
 # - 5MB file load time (must be ≤ 3000ms)
 # - Filter response time (must be ≤ 500ms)
+# - Support for files up to 70MB
+# - Loading progress dialog updates at ≥1 second frequency
 ```
 
 ### Code Coverage

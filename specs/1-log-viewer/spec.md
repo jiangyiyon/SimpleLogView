@@ -97,7 +97,7 @@ As a developer, I want to customize colors and window layout so that I can confi
 
 ### Edge Cases
 
-- What happens when a log file exceeds available memory?
+- When a log file exceeds 70MB, system enables streaming or chunked loading mechanism
 - How does system handle log files with inconsistent line endings (Windows vs Unix)?
 - What happens when a log file has duplicate timestamps or missing fields?
 - How does system handle concurrent file modifications while viewing?
@@ -111,7 +111,7 @@ As a developer, I want to customize colors and window layout so that I can confi
 ### Functional Requirements
 
 - **FR-001**: System MUST allow users to select and import .log files via file dialog
-- **FR-002**: System MUST parse log entries in format: [LEVEL]TIME[PID,TID] tag:TAG MESSAGE
+- **FR-002**: System MUST parse log entries in format: `[LEVEL]TIME[PID,TID] tag:TAG MESSAGE`
 - **FR-003**: System MUST display log entries in a 6-column table: level, time, process ID, thread ID, tag, content
 - **FR-004**: System MUST support UTF-8 encoding and display Chinese and English characters correctly
 - **FR-005**: System MUST load 5MB log files within 3 seconds
@@ -133,8 +133,11 @@ As a developer, I want to customize colors and window layout so that I can confi
 - **FR-021**: System MUST default window size to 80% of screen dimensions with 50% minimum size
 - **FR-022**: System MUST support real-time DPI adaptation when display settings change
 - **FR-023**: System MUST persist window size, position, column widths, and color scheme between sessions
-- **FR-024**: System MUST NOT persist filter criteria between sessions
+- **FR-024**: System MUST NOT persist filter criteria between sessions (use default settings on startup)
 - **FR-025**: System MUST support toolbar with responsive layout that adapts to window size
+- **FR-026**: System MUST support log files up to 70MB in size
+- **FR-027**: System MUST use AND logic for filter combinations (all active filters must match), no OR logic required
+- **FR-028**: System MUST display loading progress dialog with minimum update frequency of 1 second during file loading
 
 ### Key Entities
 
@@ -158,6 +161,8 @@ As a developer, I want to customize colors and window layout so that I can confi
 - **SC-008**: Window and display settings persist correctly across 10 consecutive application sessions
 - **SC-009**: System maintains responsiveness (UI updates <100ms) when filtering large datasets
 - **SC-010**: Error messages are clear and actionable, helping users resolve issues without external documentation
+- **SC-011**: System can handle log files up to 70MB in size with appropriate performance
+- **SC-012**: Loading progress dialog updates at minimum frequency of 1 second during file loading operations
 
 ### Assumptions
 

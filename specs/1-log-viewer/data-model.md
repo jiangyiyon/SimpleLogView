@@ -141,8 +141,7 @@ public:
 
     // Combination logic
     enum class CombinationLogic {
-        AND,   // All filters must match (default)
-        OR      // Any filter must match
+        AND   // All filters must match (only AND logic supported per spec)
     };
     CombinationLogic logic;
 
@@ -165,7 +164,7 @@ public:
 - `selected_levels` can be empty (show all) or contain lowercase level names
 - `selected_tags` can be empty (show all) or contain exact tag strings
 - `regex_pattern` must be valid PCRE when `regex_filter_enabled` is true
-- `logic` defaults to `AND` (all active filters must match)
+- `logic` is always `AND` (all active filters must match), OR logic not supported per spec requirement
 
 **State Transitions:**
 - Created → Modified → Destroyed
