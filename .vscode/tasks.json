@@ -1,0 +1,137 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "CMake: Configure (Release)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "-B",
+                "${workspaceFolder}/build",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_PREFIX_PATH=E:\\Qt\\6.10.1\\mingw_64",
+                "-G",
+                "MinGW Makefiles",
+                "-S",
+                "${workspaceFolder}"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "Configure CMake for Release build"
+        },
+        {
+            "label": "CMake: Configure (Debug)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "-B",
+                "${workspaceFolder}/build",
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DCMAKE_PREFIX_PATH=E:\\Qt\\6.10.1\\mingw_64",
+                "-G",
+                "MinGW Makefiles",
+                "-S",
+                "${workspaceFolder}"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "Configure CMake for Debug build"
+        },
+        {
+            "label": "CMake: Build (Release)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build",
+                "--config",
+                "Release",
+                "--",
+                "-j",
+                "${env:NUMBER_OF_PROCESSORS}"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"],
+            "dependsOn": ["CMake: Configure (Release)"],
+            "detail": "Build project in Release mode"
+        },
+        {
+            "label": "CMake: Build (Debug)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build",
+                "--config",
+                "Debug",
+                "--",
+                "-j",
+                "${env:NUMBER_OF_PROCESSORS}"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "problemMatcher": ["$gcc"],
+            "dependsOn": ["CMake: Configure (Debug)"],
+            "detail": "Build project in Debug mode"
+        },
+        {
+            "label": "CMake: Clean",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build",
+                "--target",
+                "clean"
+            ],
+            "problemMatcher": [],
+            "detail": "Clean build artifacts"
+        },
+        {
+            "label": "Run SimpleLogView (Release)",
+            "type": "shell",
+            "command": "${workspaceFolder}/build/bin/SimpleLogView.exe",
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "dependsOn": ["CMake: Build (Release)"],
+            "problemMatcher": [],
+            "detail": "Run the application"
+        },
+        {
+            "label": "Run SimpleLogView (Debug)",
+            "type": "shell",
+            "command": "${workspaceFolder}/build/bin/Debug/SimpleLogView.exe",
+            "group": {
+                "kind": "test",
+                "isDefault": false
+            },
+            "dependsOn": ["CMake: Build (Debug)"],
+            "problemMatcher": [],
+            "detail": "Run the application in Debug mode"
+        },
+        {
+            "label": "Set Qt Environment",
+            "type": "shell",
+            "command": "cmd",
+            "args": [
+                "/c",
+                "set_qt_env.bat"
+            ],
+            "problemMatcher": [],
+            "detail": "Set Qt environment variables"
+        }
+    ]
+}
