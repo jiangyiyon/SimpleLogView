@@ -1,0 +1,143 @@
+完成da# Build directories
+build/
+cmake-build-*/
+out/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+CTestTestfile.cmake
+_deps/
+
+# Compiled object files
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+
+# Qt generated files
+*.autosave
+*.pro.user
+*.pro.user.*
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+*.qmlc
+*.jsc
+
+# Qt Creator
+*.autosave
+*.pro.user*
+*.qmlc
+*.jsc
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+.vscode/
+*.code-workspace
+
+# CLion
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Xcode
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# Test coverage
+*.gcda
+*.gcno
+*.gcov
+coverage/
+coverage.info
+coverage_html/
+*.profraw
+*.profdata
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.cache/
+
+# Package managers
+node_modules/
+vendor/
+
+# Archives
+*.zip
+*.tar.gz
+*.rar
+
+# IDE backup files
+*~
+.#*
+\#*#
+.*.sw[a-z]
+*.un~
+Session.vim
+.netrwhist
+
+# Configuration files (keep only template)
+config.ini
+settings.ini
+*.conf
+!config.ini.example
+!settings.ini.example
+
+# Documentation build
+docs/_build/
+docs/.doctrees/
+
+# Resources (generated)
+resources/qrc_*.cpp
+resources/ui_*.h
+
+# Generated files
+generated/
+gen/

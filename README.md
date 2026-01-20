@@ -1,318 +1,343 @@
 # SimpleLogView
 
-A high-performance log viewer desktop application built with C++20 and Qt 6.10, following MVP (Model-View-Presenter) architecture pattern.
+A high-performance desktop log viewer application built with C++20 and Qt 6.10, implementing MVP architecture with design pattern-driven development.
 
 ## Features
 
-- **Fast Log Loading**: Load 5MB files within 3 seconds with lazy loading
-- **Advanced Filtering**: Filter by log level, tag, and regular expressions
-- **Real-time Updates**: Filter results update within 500ms
-- **Regex Support**: Full PCRE (Perl-Compatible Regular Expression) syntax
-- **Table Interaction**: Sort, select, and copy log entries
-- **Customizable UI**: Change color schemes, adjust column widths, customize layouts
-- **Settings Persistence**: Window geometry, column configurations, and color schemes saved
-- **DPI-Aware**: Automatic high-DPI scaling for crisp display on modern monitors
-- **Memory Efficient**: Memory usage ≤ 1.5x file size
+- **Fast File Loading**: Load 5MB log files within 3 seconds
+- **Real-time Filtering**: Filter by log level, tag, and regular expressions with <500ms response
+- **MVP Architecture**: Clean separation of Model, View, and Presenter layers
+- **Design Patterns**: Observer, Strategy, Composite, Mediator, and Memento patterns
+- **High-DPI Support**: Automatic scaling for different display resolutions
+- **Customizable Themes**: Dark/light themes with custom color schemes
+- **Efficient Memory**: Memory usage ≤ 1.5x file size using lazy loading
 
-## Architecture
+## Technology Stack
 
-SimpleLogView follows the **Model-View-Presenter (MVP)** pattern with design pattern-driven development:
+- **Language**: C++20
+- **Framework**: Qt 6.10 (Widgets, Core, Gui)
+- **Build System**: CMake 3.20+
+- **Testing**: Google Test
+- **Pattern**: Model-View-Presenter (MVP)
+- **Architecture**: Desktop application
 
-- **Model Layer**: Data management and business logic (log parsing, filtering, searching)
-- **View Layer**: UI components using Qt Widgets (table, toolbar, status bar)
-- **Presenter Layer**: Coordination logic connecting Model and View
+## Prerequisites
 
-### Design Patterns Applied
+### Software Requirements
 
-- **Observer Pattern**: Model notifies Presenter of data changes
-- **Strategy Pattern**: Pluggable filter and search algorithms
-- **Composite Pattern**: UI component tree structure
-- **Mediator Pattern**: Presenter coordinates between Model and View
-- **Memento Pattern**: Window state and color scheme persistence
+- **Compiler**: C++20 compatible (GCC 10+, Clang 12+, MSVC 2022 17.5+)
+- **CMake**: Version 3.20 or higher
+- **Qt**: Version 6.10 or higher
+- **Operating System**:
+  - Windows 10 or later (primary target)
+  - Linux (GCC 10+)
+  - macOS (Clang 12+)
 
-## Requirements
+### Hardware Requirements
 
-### Build Requirements
+- **Minimum**:
+  - RAM: 4 GB
+  - CPU: Dual-core (any modern processor)
+  - Storage: 100 MB free disk space
 
-- **CMake**: 3.20 or higher
-- **C++ Compiler**: C++20 compatible (GCC 10+, Clang 10+, MSVC 2019+)
-- **Qt**: 6.10 or higher with Widgets, Core, and Gui modules
-- **Platform**: Windows 10+, Linux, or macOS
+- **Recommended**:
+  - RAM: 8 GB or higher
+  - CPU: Quad-core or higher
+  - Storage: 500 MB free disk space
 
-**Note**: If you see "CMAKE_CXX_COMPILER not set" error, you need to install a C++ compiler. See [INSTALL_COMPILER.md](INSTALL_COMPILER.md) for detailed installation instructions.
+## Building
 
-### Runtime Requirements
+### Windows (MSVC)
 
-- Minimum 8GB RAM recommended
-- Modern multi-core processor
-- Display resolution: 1024x768 minimum
-
-## Building from Source
-
-### Prerequisites
-
-1. Install Qt 6.10 or higher from [Qt Official Site](https://www.qt.io/download)
-2. Install CMake 3.20 or higher from [CMake Official Site](https://cmake.org/download/)
-3. Install a C++20 compatible compiler:
-   - **Windows**: Visual Studio 2019 or later with C++20 support
-   - **Linux**: GCC 10+ or Clang 10+
-   - **macOS**: Xcode Command Line Tools with Clang 10+
-
-### Windows Build
-
-#### Option 1: Using Visual Studio (Recommended for VS 2022 users)
-
-**Quick Start**:
 ```bash
-# Generate Visual Studio solution
-generate_vs_sln.bat
+# Install Qt 6.10 from https://www.qt.io/download
+# Install Visual Studio 2022 with C++ support
+# Install CMake from https://cmake.org/download/
 
-# Or from VS Developer Command Prompt
-generate_vs_sln_from_cmd.bat
-```
+# Set Qt path (replace with your installation)
+set Qt_DIR=C:\Qt\6.10.0\msvc2019_64\lib\cmake\Qt6
 
-This generates `build/SimpleLogView.sln` which you can open in Visual Studio 2022.
-
-**Note**: Visual Studio requires MSVC version of Qt. If you only have `mingw_64` Qt, you need to:
-- Reinstall Qt with MSVC compiler selected, OR
-- Use MinGW-w64 compiler (see [INSTALL_COMPILER.md](INSTALL_COMPILER.md))
-
-See [VISUAL_STUDIO_GUIDE.md](VISUAL_STUDIO_GUIDE.md) for detailed Visual Studio setup instructions.
-
-#### Option 2: Using MinGW-w64 Compiler
-
-**Quick Start**:
-```bash
-# Double-click build.bat in project root
-# Or run: build.ps1 in PowerShell
-```
-
-**Manual Build**:
-```bash
-# Open Qt Command Prompt (MinGW or MSVC)
-cd path/to/SimpleLogView
+# Create build directory
 mkdir build
 cd build
-cmake .. -G "MinGW Makefiles"  # or "Visual Studio 16 2019" for MSVC
+
+# Configure CMake (Release build)
+cmake -DCMAKE_BUILD_TYPE=Release ..
+
+# Build
 cmake --build . --config Release
+
+# Run
+.\bin\SimpleLogView.exe
 ```
 
-**Note**: Qt 6.10.1 is configured at `E:\Qt\6.10.1\mingw_64`. See [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md) for detailed build instructions.
-
-### Linux Build
+### Linux (GCC)
 
 ```bash
-cd path/to/SimpleLogView
+# Install dependencies
+sudo apt update
+sudo apt install qt6-base-dev qt6-tools-dev cmake build-essential
+
+# Create build directory
 mkdir build
 cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
+
+# Configure CMake (Release build)
+cmake -DCMAKE_BUILD_TYPE=Release ..
+
+# Build
+cmake --build . --config Release -- -j$(nproc)
+
+# Run
+./bin/SimpleLogView
 ```
 
-### macOS Build
+### macOS (Clang)
 
 ```bash
-cd path/to/SimpleLogView
+# Install Qt 6 via Homebrew
+brew install qt@6
+brew install cmake
+
+# Create build directory
 mkdir build
 cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(sysctl -n hw.ncpu)
+
+# Configure CMake (Release build)
+cmake -DCMAKE_PREFIX=/usr/local/Cellar/qt@6 -DCMAKE_BUILD_TYPE=Release ..
+
+# Build
+cmake --build . --config Release -- -j$(sysctl -n hw.ncpu)
+
+# Run
+./bin/SimpleLogView
 ```
 
-### Running the Application
-
-After building, the executable will be in the `build/bin` directory:
+## Running Tests
 
 ```bash
-# Windows
-build/bin/SimpleLogView.exe
+# From build directory
+cd build
 
-# Linux/macOS
-build/bin/SimpleLogView
+# Run all tests
+ctest --output-on-failure
+
+# Run tests with verbose output
+ctest -V
+
+# Run specific test executable
+./bin/SimpleLogView_tests
 ```
-
-## Log Format
-
-SimpleLogView supports log files in the following format:
-
-```
-[LEVEL]TIME[PID,TID] tag:TAG MESSAGE
-```
-
-**Examples**:
-```
-[INFO]2026-01-19 10:30:45[12345,67890] tag:Network Connection established
-[ERROR]2026-01-19 10:31:12[12345,67891] tag:Database Failed to connect to database
-[DEBUG]2026-01-19 10:32:01[12345,67892] tag:Cache Cache hit rate: 95%
-[WARNING]2026-01-19 10:33:22[12345,67893] tag:Memory High memory usage detected
-```
-
-**Format Specification**:
-- **LEVEL**: Log level (INFO, DEBUG, WARNING, ERROR, etc.) - case-insensitive
-- **TIME**: Timestamp in any format
-- **PID**: Process ID (integer)
-- **TID**: Thread ID (integer)
-- **TAG**: Component or category name
-- **MESSAGE**: Log message content (UTF-8 encoding)
-
-## Usage
-
-### Opening Log Files
-
-1. Click the "Import Log File" button in the toolbar
-2. Select a `.log` file from the file dialog
-3. The file loads and displays in the table within 3 seconds (for 5MB files)
-
-### Filtering Logs
-
-**Level Filter**:
-1. Click the level filter dropdown in the toolbar
-2. Check/uncheck log levels to show/hide
-3. Table updates in real-time within 500ms
-
-**Tag Filter**:
-1. Click the tag filter dropdown in the toolbar
-2. Check/uncheck tags to show/hide
-3. Table updates in real-time within 500ms
-
-**Regex Filter**:
-1. Enter a regular expression in the regex input field
-2. Click the "Filter" button (or press Enter)
-3. Matching entries display with highlighted text within 500ms
-4. Invalid regex shows an error dialog
-
-### Table Interaction
-
-**Sorting**:
-- Click column headers to sort ascending
-- Click again to sort descending
-
-**Selection**:
-- Single click to select one row
-- Ctrl+click for multi-selection
-- Shift+click for range selection
-
-**Copying**:
-- Select rows and press Ctrl+C
-- Or right-click and select "Copy"
-- Clipboard contains original log format
-
-### Display Settings
-
-1. Click the "Display Settings" button in the toolbar
-2. Customize colors for each log level
-3. Adjust regex highlight color
-4. Click "OK" to apply or "Cancel" to discard
-
-## Performance Targets
-
-SimpleLogView meets the following performance requirements:
-
-| Metric | Target | Implementation |
-|--------|--------|----------------|
-| File Loading (5MB) | ≤ 3 seconds | Chunked QFile + lazy loading |
-| Filter Response | ≤ 500ms | Cached lookups + ranges |
-| UI Responsiveness | ≤ 100ms | Qt signal/slot optimization |
-| Memory Usage | ≤ 1.5x file size | SSO + string_view |
-| Maximum File Size | 70MB | Streaming/chunked loading |
-
-## Code Style
-
-This project follows the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html).
-
-### Formatting
-
-The project includes a `.clang-format` configuration file. To format your code:
-
-```bash
-# Format all files
-clang-format -i src/**/*.cpp src/**/*.h
-
-# Format specific file
-clang-format -i src/main.cpp
-```
-
-### Doxygen Comments
-
-All public APIs include Doxygen comments with:
-- `@brief`: Brief description
-- `@details`: Detailed explanation
-- `@pattern`: Design pattern role (if applicable)
-- `@role`: Pattern participant (e.g., ConcreteSubject, Mediator)
 
 ## Project Structure
 
 ```
 SimpleLogView/
-├── src/                      # Source code
-│   ├── models/               # Model layer (data + business logic)
-│   ├── views/                # View layer (Qt Widgets)
-│   ├── presenters/           # Presenter layer (coordination)
-│   ├── utils/                # Utility classes (parsers, settings)
-│   ├── widgets/              # Custom Qt widgets
-│   └── main.cpp             # Application entry point
-├── tests/                    # Tests
-│   ├── unit/                # Unit tests
-│   ├── integration/          # Integration tests
-│   └── performance/         # Performance benchmarks
-├── docs/                     # Documentation
-│   ├── patterns/            # Design pattern documentation
-│   └── adr/                # Architecture Decision Records
-├── resources/                # Resources
-│   ├── icons/               # High-DPI icons (@2x naming)
-│   └── themes/              # Color schemes and QSS files
-├── specs/                    # Feature specifications
-│   └── 1-log-viewer/       # Log viewer feature
-├── CMakeLists.txt           # Build configuration
-├── .clang-format            # Code style configuration
-└── README.md               # This file
+├── src/                    # Source code
+│   ├── models/            # Model layer (data and business logic)
+│   ├── views/             # View layer (UI components)
+│   ├── presenters/        # Presenter layer (coordination logic)
+│   ├── utils/             # Utility classes and helpers
+│   ├── widgets/           # Custom Qt widgets
+│   └── main.cpp           # Application entry point
+├── tests/                 # Tests
+│   ├── unit/              # Unit tests (Model: ≥90%, Presenter: ≥85%)
+│   ├── integration/       # Integration tests (pattern collaboration)
+│   └── performance/       # Performance tests (3s load, 500ms filter)
+├── docs/                  # Documentation
+│   ├── patterns/          # Design pattern documentation
+│   └── adr/              # Architecture Decision Records
+├── resources/             # UI resources
+│   ├── icons/            # High-DPI assets (@2x naming)
+│   └── themes/           # Color schemes and themes
+├── specs/                 # Feature specifications
+│   └── 1-log-viewer/     # Current feature implementation
+├── .specify/             # Specification and planning
+├── CMakeLists.txt        # Build configuration
+└── README.md             # This file
 ```
+
+## Usage
+
+### Opening Log Files
+
+1. Launch SimpleLogView
+2. Click the "Import Log File" button (or File → Open)
+3. Select a .log file in UTF-8 format
+4. The file will be parsed and displayed in a 6-column table:
+   - Level: Log level (info, debug, warning, error, etc.)
+   - Time: Timestamp
+   - Process ID: Process identifier
+   - Thread ID: Thread identifier
+   - Tag: Component tag
+   - Content: Message content
+
+### Filtering Logs
+
+- **Level Filter**: Select log levels to display (e.g., only errors)
+- **Tag Filter**: Select tags to filter by component
+- **Regex Filter**: Enter a PCRE regular expression to search for patterns
+- **Combinations**: All active filters use AND logic (all must match)
+
+### Table Interaction
+
+- **Sorting**: Click column headers to sort (ascending/descending)
+- **Selection**: Ctrl+click for multiple selection, Shift+click for range selection
+- **Copy**: Press Ctrl+C or right-click → Copy to copy selected rows to clipboard
+- **Column Widths**: Drag column borders to adjust widths
+
+### Customization
+
+- **Display Settings**: Click "Display Settings" to customize colors and themes
+- **Color Schemes**: Change colors for log levels and regex highlights
+- **Themes**: Switch between dark, light, and default themes
+- **Window Layout**: Window size, position, and column widths persist between sessions
+
+## Log Format
+
+The application supports log files in the following format:
+
+```
+[LEVEL]TIME[PID,TID] tag:TAG MESSAGE
+```
+
+**Example**:
+```
+[INFO]2026-01-19 10:30:45[1234,5678] tag:Network Connection established
+[ERROR]2026-01-19 10:30:46[1234,5678] tag:Database Failed to connect to database
+[DEBUG]2026-01-19 10:30:47[1234,5679] tag:Cache Cache miss for key: user_123
+```
+
+**Fields**:
+- `LEVEL`: Log level (case-insensitive)
+- `TIME`: Timestamp (ISO 8601 or similar)
+- `PID`: Process ID
+- `TID`: Thread ID
+- `TAG`: Component tag (after "tag:" prefix)
+- `MESSAGE`: Full message content
+
+## Performance Requirements
+
+- **File Loading**: 5MB file loads within 3 seconds
+- **Filter Response**: Filters update within 500ms
+- **Memory Usage**: ≤ 1.5x file size (e.g., 7.5MB for 5MB file)
+- **UI Responsiveness**: UI updates within 100ms for user actions
+- **Max File Size**: Supports files up to 70MB
+- **Loading Progress**: Progress updates at minimum frequency of 1 second
 
 ## Development
 
-### Adding New Features
+### Incremental Delivery
 
-1. Implement Model layer in `src/models/`
-2. Implement Presenter layer in `src/presenters/`
-3. Implement View layer in `src/views/`
-4. Follow MVP pattern: View → Presenter → Model
-5. Add Doxygen comments with pattern annotations
-6. Format code with `.clang-format`
+The project follows incremental delivery with 4 increments:
 
-### Running Tests
+1. **Increment 1.0 (Weeks 1-2)**: Basic Log Viewer - MVP Pattern Foundation
+2. **Increment 2.0 (Weeks 3-4)**: Search Functionality - Strategy Pattern Application
+3. **Increment 3.0 (Weeks 5-6)**: Filter System - Composite Pattern Application
+4. **Increment 4.0 (Weeks 7-8)**: Display Customization - Memento Pattern Application
+
+See `specs/1-log-viewer/tasks.md` for complete task breakdown.
+
+### Design Patterns
+
+The application implements the following design patterns:
+
+- **Observer Pattern**: File loading notifications (Model → Presenter → View)
+- **Strategy Pattern**: Pluggable search algorithms (regex vs. simple text)
+- **Composite Pattern**: Filter combinations (level AND tag)
+- **Mediator Pattern**: Presenter coordinating Model and View
+- **Memento Pattern**: Window state save/restore
+- **Decorator Pattern**: Text highlighting for regex matches
+
+### Code Style
+
+The project follows the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html).
+
+### Commit Format
+
+Commits follow the pattern: `[Pattern] Description`
+
+Examples:
+- `[Observer] Add file loading notification system`
+- `[Strategy] Implement regex search algorithm`
+- `[MVP] Create MainPresenter class`
+
+## Documentation
+
+- **Feature Specification**: See `specs/1-log-viewer/spec.md`
+- **Implementation Plan**: See `specs/1-log-viewer/plan.md`
+- **Data Model**: See `specs/1-log-viewer/data-model.md`
+- **Research**: See `specs/1-log-viewer/research.md`
+- **Quickstart**: See `specs/1-log-viewer/quickstart.md`
+- **Tasks**: See `specs/1-log-viewer/tasks.md`
+- **Design Patterns**: See `docs/patterns/`
+- **Architecture Decisions**: See `docs/adr/`
+
+## Troubleshooting
+
+### CMake cannot find Qt
 
 ```bash
-# Build tests
-cd build
-cmake --build . --target test
-
-# Run all tests
-ctest
-
-# Run specific test
-./tests/unit/test_LogModel
+# Set Qt path explicitly
+cmake -DCMAKE_PREFIX=/path/to/qt/6.10.0 ..
 ```
 
-## License
+### C++20 features not recognized
 
-This project is developed for educational and research purposes following design pattern-driven development principles.
+```bash
+# Verify compiler version
+g++ --version  # GCC 10+, Clang 12+, or MSVC 2022 17.5+
+
+# Set C++20 standard explicitly
+cmake -DCMAKE_CXX_STANDARD=20 ..
+```
+
+### Application crashes on file load
+
+Check for NULL pointers and exceptions. Add debug output:
+```cpp
+qDebug() << "Loading file:" << filePath;
+```
+
+### Memory usage exceeds 1.5x file size
+
+Enable lazy loading and check for memory leaks:
+```bash
+# Linux
+valgrind --leak-check=full ./src/SimpleLogView
+
+# Windows (Visual Studio Diagnostics Tools)
+_CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF);
+```
 
 ## Contributing
 
-Contributions are welcome! Please:
+Contributions are welcome! Please follow these guidelines:
 
-1. Follow the Google C++ Style Guide
-2. Add tests for new features
-3. Include Doxygen comments with pattern annotations
-4. Format code with `.clang-format`
-5. Update documentation as needed
+1. Follow Google C++ Style Guide
+2. Write tests for new features (Model: ≥90%, Presenter: ≥85%)
+3. Document design patterns with Doxygen comments
+4. Use commit format: `[Pattern] Description`
+5. Update relevant documentation
+6. Ensure all tests pass before submitting
 
-## Support
+## License
 
-For issues, questions, or feature requests, please open an issue on the project repository.
+[License information to be added]
+
+## Contact
+
+[Contact information to be added]
 
 ## Acknowledgments
 
-- Qt Framework for providing excellent cross-platform UI toolkit
-- Google C++ Style Guide for code quality standards
-- Design Patterns: Elements of Reusable Object-Oriented Software (GoF)
+- Qt Framework for cross-platform GUI development
+- Google Test for testing framework
+- Design patterns from "Head First Design Patterns"
+- Constitution guidelines for pattern-driven development
+
+---
+
+**Version**: 1.0.0
+**Last Updated**: 2026-01-19
+**Status**: In Development (Phase 1: Setup)

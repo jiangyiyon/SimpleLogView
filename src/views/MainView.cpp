@@ -1,0 +1,312 @@
+#include "MainView.h"
+#include "ToolbarView.h"
+#include "LogTableView.h"
+#include "StatusView.h"
+#include "models/LogModel.h"
+
+#include <QMessageBox>
+#include <QProgressBar>
+#include <QLabel>
+#include <QMovie>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDebug>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QProgressDialog>
+#include <QStatusBar>
+#include <QTimer>
+
+MainView::MainView(QWidget* parent)
+    : QMainWindow(parent)
+    , toolbar_view_(nullptr)
+    , log_table_view_(nullptr)
+    , status_view_(nullptr)
+    , presenter_(nullptr)
+    , is_loading_(false)
+    , current_file_path_("")
+{
+    setupUI();
+    setupLayouts();
+}
+
+MainView::~MainView() {
+    // QPointer child components will automatically delete themselves
+    // presenter_ is owned by main()
+}
+
+void MainView::setPresenter(MainPresenter* presenter) {
+    // Disconnect old presenter signals
+    if (presenter_) {
+        disconnect(presenter_, &MainPresenter::fileLoadingStarted,
+                this, &MainView::onFileLoadingStarted);
+
+        disconnect(presenter_, &MainPresenter::fileLoadingCompleted,
+                this, &MainView::onFileLoadingCompleted);
+
+        disconnect(presenter_, &MainPresenter::fileLoadingError,
+                this, &MainView::onFileLoadingError);
+
+        disconnect(presenter_, &MainPresenter::filterApplied,
+                this, &MainView::onFilterApplied);
+
+        disconnect(presenter_, &MainPresenter::statusUpdate,
+                this, &MainView::onStatusUpdate);
+    }
+
+    // Store presenter pointer
+    presenter_ = presenter;
+
+    // Connect new presenter signals (Observer pattern)
+    if (presenter_) {
+        connectPresenterSignals();
+
+        // Connect ToolbarView signals to MainView signals (forwarding pattern)
+        if (toolbar_view_) {
+            connect(toolbar_view_, &ToolbarView::openFileRequested,
+                    this, &MainView::openFileRequested);
+
+            connect(toolbar_view_, &ToolbarView::filterRequested,
+                    this, &MainView::filterRequested);
+
+            connect(toolbar_view_, &ToolbarView::resetFilterRequested,
+                    this, &MainView::resetFilterRequested);
+
+            connect(toolbar_view_, &ToolbarView::displaySettingsRequested,
+                    this, &MainView::displaySettingsRequested);
+        }
+
+        // Update view with initial data
+        // This triggers dataChanged signal through presenter
+    }
+}
+
+ToolbarView* MainView::toolbar() const {
+    return toolbar_view_.data();
+}
+
+LogTableView* MainView::logTable() const {
+    return log_table_view_.data();
+}
+
+StatusView* MainView::status() const {
+    return status_view_.data();
+}
+
+QByteArray MainView::getWindowGeometry() const {
+    return saveGeometry();
+}
+
+QByteArray MainView::getWindowState() const {
+    return saveState();
+}
+
+void MainView::onFileLoadingStarted() {
+    is_loading_ = true;
+    hideLoadingProgress();
+
+    // Disable toolbar during loading
+    if (toolbar_view_) {
+        toolbar_view_->setEnabled(false);
+    }
+}
+
+void MainView::onFileLoadingProgress(int lines_loaded, int total_lines) {
+    if (total_lines > 0) {
+        int percentage = static_cast<int>((static_cast<double>(lines_loaded) / total_lines) * 100);
+        showLoadingProgress(QString("Loaded %1 of %2 lines").arg(lines_loaded).arg(total_lines),
+            lines_loaded, total_lines);
+        onStatusUpdate(QString("Loading: %1%").arg(percentage));
+    }
+}
+
+void MainView::onFileLoadingCompleted(const QString& filePath, int entry_count) {
+    is_loading_ = false;
+    hideLoadingProgress();
+
+    // Update status bar
+    QString message = QString("Loaded %1 entries from %2")
+                         .arg(entry_count)
+                         .arg(QFileInfo(filePath).fileName());
+
+    onStatusUpdate(message);
+
+    // Enable toolbar
+    if (toolbar_view_) {
+        toolbar_view_->setEnabled(true);
+    }
+
+    // Show success message (brief)
+    statusBar()->showMessage(message, 3000);
+}
+
+void MainView::onFileLoadingError(const QString& filePath, const QString& error_message) {
+    is_loading_ = false;
+    hideLoadingProgress();
+
+    // Enable toolbar
+    if (toolbar_view_) {
+        toolbar_view_->setEnabled(true);
+    }
+
+    // Show error in status bar
+    QString message = QString("Error loading %1: %2")
+                         .arg(filePath)
+                         .arg(error_message);
+
+    onStatusUpdate(message);
+
+    // Also forward signal to presenter (it will show dialog)
+    // This handles both status bar and QMessageBox
+}
+
+void MainView::onFilterApplied(int match_count) {
+    // Update status bar
+    QString message;
+    if (match_count == 0) {
+        message = "No entries match current filter";
+    } else {
+        message = QString("Showing %1 entries").arg(match_count);
+    }
+
+    onStatusUpdate(message);
+}
+
+void MainView::onStatusUpdate(const QString& message) {
+    // Update status view
+    if (status_view_) {
+        status_view_->setMessage(message);
+    }
+
+    qDebug() << "Status:" << message;
+}
+
+void MainView::setupUI() {
+    setWindowTitle("SimpleLogView");
+    setMinimumSize(400, 300); // 50% of typical 800x600
+
+    // Create child components
+    toolbar_view_ = new ToolbarView(this);
+    log_table_view_ = new LogTableView(this);
+    status_view_ = new StatusView(this);
+}
+
+void MainView::setupLayouts() {
+    main_layout_ = new QVBoxLayout(this);
+
+    // Top layout: toolbar
+    top_layout_ = new QHBoxLayout();
+    top_layout_->addWidget(toolbar_view_.data());
+
+    // Center layout: table view
+    center_layout_ = new QVBoxLayout();
+    center_layout_->addWidget(log_table_view_.data());
+    center_layout_->setContentsMargins(0, 0, 0, 0);
+    center_layout_->setSpacing(0);
+
+    // Bottom layout: status bar
+    bottom_layout_ = new QHBoxLayout();
+    bottom_layout_->addWidget(status_view_.data());
+
+    // Add all layouts to main layout
+    main_layout_->addLayout(top_layout_);
+    main_layout_->addLayout(center_layout_, 1); // Stretch table
+    main_layout_->addLayout(bottom_layout_);
+
+    setLayout(main_layout_);
+
+    // Set size policy
+    log_table_view_.data()->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+void MainView::connectPresenterSignals() {
+    if (!presenter_) {
+        return;
+    }
+
+    // Connect presenter signals to view slots (Observer pattern)
+    connect(presenter_, &MainPresenter::fileLoadingStarted,
+            this, &MainView::onFileLoadingStarted);
+
+    connect(presenter_, &MainPresenter::fileLoadingCompleted,
+            this, &MainView::onFileLoadingCompleted);
+
+    connect(presenter_, &MainPresenter::fileLoadingError,
+            this, &MainView::onFileLoadingError);
+
+    connect(presenter_, &MainPresenter::filterApplied,
+            this, &MainView::onFilterApplied);
+
+    connect(presenter_, &MainPresenter::statusUpdate,
+            this, &MainView::onStatusUpdate);
+}
+
+void MainView::showLoadingProgress(const QString& message, int current, int total) {
+    // Show loading in status bar
+    if (status_view_) {
+        status_view_->setMessage(message);
+        status_view_->showProgress(current, total);
+    }
+
+    // Also show modal progress dialog for better UX
+    static QProgressDialog* progress_dialog = nullptr;
+    
+    if (!progress_dialog) {
+        progress_dialog = new QProgressDialog(this);
+        progress_dialog->setWindowTitle("Loading File");
+        progress_dialog->setWindowModality(Qt::WindowModal);
+        progress_dialog->setCancelButton(nullptr);
+        progress_dialog->setRange(0, total);
+        progress_dialog->setAutoClose(false);
+    }
+
+    progress_dialog->setLabelText(message);
+    progress_dialog->setValue(current);
+    progress_dialog->show();
+}
+
+void MainView::hideLoadingProgress() {
+    // Hide progress in status bar
+    if (status_view_) {
+        status_view_->hideProgress();
+    }
+
+    // Close progress dialog if visible
+    static QProgressDialog* progress_dialog = nullptr;
+    if (progress_dialog && progress_dialog->isVisible()) {
+        progress_dialog->close();
+    }
+}
+
+// Override closeEvent to emit signal
+void MainView::closeEvent(QCloseEvent* event) {
+    emit windowClosing();
+    QWidget::closeEvent(event);
+}
+
+// Override resizeEvent to handle DPI awareness
+void MainView::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+
+    // Ensure table view adapts to new size
+    if (log_table_view_) {
+        // Call resizeColumnsToContents to adjust columns when view size changes
+        log_table_view_->resizeColumnsToContents();
+    }
+}
+
+void MainView::updateFilterOptions(const QStringList& levels, const QStringList& tags) {
+    // Encapsulates internal toolbar update logic
+    if (toolbar_view_) {
+        toolbar_view_->updateLevelOptions(levels);
+        toolbar_view_->updateTagOptions(tags);
+    }
+}
+
+void MainView::setLogModel(LogModel* model) {
+    // Encapsulates internal table view model assignment
+    if (log_table_view_) {
+        log_table_view_->setModel(model);
+    }
+}

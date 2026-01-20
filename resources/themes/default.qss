@@ -1,0 +1,21 @@
+/* Default theme for SimpleLogView */
+
+QWidget {
+    background-color: #f8f8f8;
+    color: #222;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 10pt;
+}
+
+QTableView {
+    gridline-color: #d3d3d3;
+    selection-background-color: #cce6ff;
+    selection-color: #222;
+}
+
+QHeaderView::section {
+    background-color: #e0e0e0;
+    color: #222;
+    font-weight: bold;
+    border: 1px solid #d3d3d3;
+}

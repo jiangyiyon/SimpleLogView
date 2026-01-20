@@ -1,0 +1,34 @@
+# 复利工程规则检查工具
+
+自动化检查项目代码是否符合"复利工程"原则。
+
+## 快速开始
+
+### Windows
+```cmd
+tools\check_rules.bat
+```
+
+### Linux/macOS
+```bash
+./tools/check_rules.sh
+```
+
+## 文件说明
+
+- `check_code_rules.py` - 主检查脚本（Python 3.6+）
+- `check_rules.bat` - Windows 批处理启动脚本
+- `check_rules.sh` - Linux/macOS Shell 启动脚本
+- `test_checker.py` - 工具功能测试脚本
+- `README.md` - 详细文档（同目录下）
+
+## 检查的规则
+
+1. **规则1：头文件扫描** - 确保所有类型引用都有对应的头文件
+2. **规则2：文件清单确认** - 列出所有源文件
+3. **规则3：CMake 交叉验证** - 验证 CMakeLists.txt 中的文件存在
+4. **规则4：成对检查** - 确保 .h 文件有对应的 .cpp 实现
+
+## 详细文档
+
+请查看 [README.md](./tools/README.md) 了解更多信息。
