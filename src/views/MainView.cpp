@@ -213,6 +213,16 @@ void MainView::onStatusUpdate(const QString& message) {
     qDebug() << "Status:" << message;
 }
 
+void MainView::onBufferingStateChanged(bool buffering) {
+    if (buffering) {
+        // Show loading state during buffering
+        showLoadingProgress("Processing filter...", 0, 0);
+    } else {
+        // Hide loading progress when buffering completes
+        hideLoadingProgress();
+    }
+}
+
 void MainView::onDisplaySettingsRequested() {
     // Get current color scheme from presenter
     if (!presenter_) {
@@ -303,6 +313,9 @@ void MainView::connectPresenterSignals() {
 
     connect(presenter_, &MainPresenter::statusUpdate,
             this, &MainView::onStatusUpdate);
+
+    connect(presenter_, &MainPresenter::bufferingStateChanged,
+            this, &MainView::onBufferingStateChanged);
 }
 
 void MainView::showLoadingProgress(const QString& message, int current, int total) {

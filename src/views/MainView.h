@@ -140,6 +140,13 @@ private slots:
      */
     void onStatusUpdate(const QString& message);
 
+    /**
+     * @brief Data buffering state changed slot
+     *
+     * @param buffering True if buffering is in progress
+     */
+    void onBufferingStateChanged(bool buffering);
+
 protected:
         // Event handlers
         void closeEvent(QCloseEvent* event) override;

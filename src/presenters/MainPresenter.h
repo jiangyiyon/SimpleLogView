@@ -108,10 +108,18 @@ signals:
      */
     void statusUpdate(const QString& message);
 
+    /**
+     * @brief Data buffering state changed signal
+     *
+     * @param buffering True if buffering is in progress
+     */
+    void bufferingStateChanged(bool buffering);
+
 private slots:
     // Model slots (Observer pattern: Model notifies Presenter)
     void onModelFileLoaded(bool success, const QString& filePath, const QString& error_message);
     void onModelDataChanged();
+    void onModelBufferingStateChanged(bool buffering);
 
     // View slots (View notifies Presenter of user actions)
     void onViewOpenFileRequested();

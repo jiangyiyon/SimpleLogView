@@ -113,6 +113,15 @@ signals:
      */
     void resetModelAsync();
 
+    /**
+     * @brief Signal emitted when buffering starts
+     *
+     * @param loading True if buffering is in progress
+     *
+     * Observer pattern: Notifies observers (Presenter) of buffering state
+     */
+    void bufferingStateChanged(bool buffering);
+
 private:
     // Data
     QPointer<ParsedLogData> data_;
@@ -136,11 +145,13 @@ private:
     // Loading state
     std::atomic_bool is_loading_ = false;
     std::atomic_bool is_cancelling_ = false;
+    std::atomic_bool is_buffering_ = false;
     int total_lines_;
     QString current_file_path_;
 
     // Threading
     QFutureWatcher<void>* file_load_watcher_;
+    QFutureWatcher<void>* buffer_watcher_;
     QAtomicInt cancel_requested_;
 
     // Helper methods
@@ -155,6 +166,7 @@ private:
 
     // Async loading helper
     void loadFileAsync(const QString& filePath);
+    void bufferVisibleDataAsync();
     void cleanupResources();
 
     // Internal helper: get entry at row (main thread only)

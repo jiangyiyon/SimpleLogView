@@ -1,5 +1,6 @@
 #include "MainPresenter.h"
 #include "views/MainView.h"
+#include "models/WindowSettings.h"
 #include <QFileDialog>
 #include <QMessageBox>
 
@@ -98,9 +99,8 @@ void MainPresenter::applyFilter(const LogFilterCriteria& filter) {
     // Apply filter to model
     model_->applyFilter(filter);
 
-    // Get match count
-    int match_count = model_->totalEntryCount();
-    // TODO: Access ParsedLogData for filtered count when API is exposed
+    // Get match count - use rowCount which returns filtered count when filter is active
+    int match_count = model_->rowCount();
 
     // Emit filter applied signal
     emit filterApplied(match_count);
@@ -133,9 +133,9 @@ void MainPresenter::saveSettings() {
         return;
     }
 
-    // Get window settings from view
-    // WindowSettings settings = view_->getWindowSettings(); // TODO: Implement in View layer
-    // settings_manager_->saveWindowSettings(settings);
+    // Save window geometry and state using individual methods
+    settings_manager_->saveWindowGeometry(view_, "MainWindow");
+    settings_manager_->saveWindowState(view_, "MainWindow");
 
     // Save color scheme
     if (model_ && model_->colorScheme()) {
@@ -151,6 +151,12 @@ void MainPresenter::saveSettings() {
 }
 
 void MainPresenter::loadSettings() {
+    // Restore window geometry and state
+    if (view_) {
+        settings_manager_->restoreWindowGeometry(view_, "MainWindow");
+        settings_manager_->restoreWindowState(view_, "MainWindow");
+    }
+
     // Load color scheme
     ColorScheme scheme = settings_manager_->loadColorScheme();
     model_->setColorScheme(scheme);
@@ -186,9 +192,9 @@ int MainPresenter::filteredEntryCount() const {
         return 0;
     }
 
-    // For now, return total entry count
-    // TODO: Access ParsedLogData for filtered count when API is exposed
-    return model_->totalEntryCount();
+    // Use rowCount which correctly returns filtered count when filter is active,
+    // and total count when no filter is applied
+    return model_->rowCount();
 }
 
 QStringList MainPresenter::detectedLevels() const {
@@ -217,6 +223,10 @@ void MainPresenter::connectModelSignals() {
     // Connect model signals (Observer pattern)
     connect(model_.data(), &LogModel::fileLoaded,
             this, &MainPresenter::onModelFileLoaded, Qt::QueuedConnection);
+
+    // Connect buffering state changed signal
+    connect(model_.data(), &LogModel::bufferingStateChanged,
+            this, &MainPresenter::onModelBufferingStateChanged, Qt::QueuedConnection);
 
     // Use QueuedConnection to avoid recursive locking
     // setColorScheme() holds mutex_ and emits dataChanged
@@ -256,6 +266,9 @@ void MainPresenter::disconnectModelSignals() {
 
     disconnect(model_.data(), &LogModel::fileLoaded,
             this, &MainPresenter::onModelFileLoaded);
+
+    disconnect(model_.data(), &LogModel::bufferingStateChanged,
+            this, &MainPresenter::onModelBufferingStateChanged);
 
     disconnect(model_.data(), &LogModel::dataChanged,
             this, &MainPresenter::onModelDataChanged);
@@ -323,6 +336,11 @@ void MainPresenter::onModelDataChanged() {
     // 1. setColorScheme() emits dataChanged, but color changes don't affect filter options
     // 2. filter operations already call updateViewWithNewData() directly in onModelFileLoaded()
     // 3. The view automatically refreshes through Qt's model/view signals
+}
+
+void MainPresenter::onModelBufferingStateChanged(bool buffering) {
+    // Forward buffering state to view
+    emit bufferingStateChanged(buffering);
 }
 
 void MainPresenter::onViewOpenFileRequested() {

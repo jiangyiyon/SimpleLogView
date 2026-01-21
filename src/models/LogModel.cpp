@@ -6,7 +6,7 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QApplication>
 #include "../utils/LogParser.h"
-#include "LogFilterCriteria.h"  
+#include "LogFilterCriteria.h"
 
 #undef min
 #undef max
@@ -16,41 +16,51 @@ LogModel::LogModel(QObject* parent)
     , data_(new ParsedLogData(this))
     , is_loading_(false)
     , is_cancelling_(false)
+    , is_buffering_(false)
     , total_lines_(0)
     , file_load_watcher_(new QFutureWatcher<void>(this))
+    , buffer_watcher_(new QFutureWatcher<void>(this))
     , cancel_requested_(0)
 {
     // Note: dataChanged and filterApplied signals are NOT connected
     // - dataChanged: to avoid conflicts with beginResetModel/endResetModel in loadFileAsync
     // - filterApplied: caller (applyFilter/clearFilter) handles model updates
 
-    // Connect async load watcher
+    // Connect async load watcher (use AutoConnection for thread-safety)
     connect(file_load_watcher_, &QFutureWatcher<void>::finished,
             this, [this]() {
                 // Loading completed or cancelled
                 is_loading_ = false;
                 is_cancelling_ = false;
-            });
+            }, Qt::AutoConnection);
+
+    // Connect async buffer watcher (use AutoConnection for thread-safety)
+    connect(buffer_watcher_, &QFutureWatcher<void>::finished,
+            this, [this]() {
+                // Buffering completed
+                is_buffering_ = false;
+                emit bufferingStateChanged(false);
+
+                // Emit signal to reset model asynchronously
+                emit resetModelAsync();
+            }, Qt::AutoConnection);
 
     // Connect updateVisibleData signal to handle on main thread
     connect(this, &LogModel::updateVisibleData, this, [this]() {
-        // Buffer visible data first (outside of begin/endResetModel)
-        bufferVisibleData();
-
-        // Emit signal to reset model asynchronously
-        emit resetModelAsync();
+        // Buffer visible data asynchronously (outside of begin/endResetModel)
+        bufferVisibleDataAsync();
     }, Qt::QueuedConnection);
 
-    // Connect resetModelAsync to actually reset the model (called via queued connection)
+    // Connect resetModelAsync to actually reset model (called via queued connection)
     connect(this, &LogModel::resetModelAsync, this, [this]() {
-        // This runs in the event loop, not directly from loadFileAsync
+        // This runs in event loop, not directly from loadFileAsync
         beginResetModel();
         endResetModel();
     }, Qt::QueuedConnection);
 }
 
 LogModel::~LogModel() {
-    cancelLoading(); 
+    cancelLoading();
     cleanupResources();
 }
 
@@ -58,6 +68,10 @@ void LogModel::cleanupResources() {
     if (file_load_watcher_ && file_load_watcher_->isRunning()) {
         cancel_requested_.storeRelaxed(1);
         file_load_watcher_->waitForFinished();
+    }
+
+    if (buffer_watcher_ && buffer_watcher_->isRunning()) {
+        buffer_watcher_->waitForFinished();
     }
 
     // Main thread only, no lock needed
@@ -140,9 +154,11 @@ bool LogModel::checkCanFetchMoreInternal() const {
 
     // Can fetch more if:
     // - Not loading
+    // - Not buffering
     // - Have more data in model
     // - Not using any filter (filter shows all matches at once)
     return !is_loading_
+           && !is_buffering_
            && data_->entryCount() > visible_rows_.size()
            && !any_filter_enabled;
 }
@@ -214,7 +230,7 @@ void LogModel::loadFile(const QString& filePath) {
     current_file_path_ = filePath;
     is_loading_ = true;
 
-    // Clear the current filter when loading a new file
+    // Clear current filter when loading a new file
     current_filter_ = LogFilterCriteria();
 
     // Start async loading
@@ -277,9 +293,13 @@ void LogModel::cancelLoading() {
 
     cancel_requested_.storeRelaxed(1);
 
-    // Wait for async task to finish
+    // Wait for async tasks to finish
     if (file_load_watcher_ && file_load_watcher_->isRunning()) {
         file_load_watcher_->waitForFinished();
+    }
+
+    if (buffer_watcher_ && buffer_watcher_->isRunning()) {
+        buffer_watcher_->waitForFinished();
     }
 
     // Clear partial data (main thread only, no lock needed)
@@ -287,6 +307,7 @@ void LogModel::cancelLoading() {
     current_file_path_.clear();
     is_loading_ = false;
     is_cancelling_ = false;
+    is_buffering_ = false;
     cancel_requested_.storeRelaxed(0);
 }
 
@@ -299,8 +320,8 @@ bool LogModel::isLoading() const {
 }
 
 void LogModel::clear() {
-    if (is_loading_) {
-        return;  // Don't clear while loading
+    if (is_loading_ || is_buffering_) {
+        return;  // Don't clear while loading or buffering
     }
 
     // Clear data (main thread only, no lock needed)
@@ -351,11 +372,8 @@ void LogModel::applyFilter(const LogFilterCriteria& filter) {
     // Apply filter to data (this will emit filterApplied signal)
     data_->applyFilter(filter);
 
-    // Buffer visible data first
-    bufferVisibleData();
-
-    // Emit signal to reset model asynchronously
-    emit resetModelAsync();
+    // Buffer visible data asynchronously
+    bufferVisibleDataAsync();
 }
 
 void LogModel::clearFilter() {
@@ -373,11 +391,8 @@ void LogModel::clearFilter() {
     // Save current filter (main thread only, no lock needed)
     current_filter_ = empty_filter;
 
-    // Buffer visible data first
-    bufferVisibleData();
-
-    // Emit signal to reset model asynchronously
-    emit resetModelAsync();
+    // Buffer visible data asynchronously
+    bufferVisibleDataAsync();
 }
 
 void LogModel::setColorScheme(const ColorScheme& scheme) {
@@ -402,7 +417,7 @@ void LogModel::bufferRow(int data_index) {
         return;
     }
 
-    const LogEntry& entry = *ptr;  
+    const LogEntry& entry = *ptr;
 
     BufferedRow row;
     row.data_index = data_index;
@@ -446,6 +461,91 @@ void LogModel::bufferVisibleData() {
             }
         }
     }
+}
+
+void LogModel::bufferVisibleDataAsync() {
+    // Check if already buffering
+    if (is_buffering_) {
+        return;
+    }
+
+    // Set buffering flag
+    is_buffering_ = true;
+    emit bufferingStateChanged(true);
+
+    // Start async buffering
+    QFuture<void> future = QtConcurrent::run([this]() {
+        // This runs in worker thread
+        // Prepare a temporary buffer on heap to avoid concurrent access to visible_rows_
+        auto* temp_buffer = new QVector<BufferedRow>();
+
+        // Check if any filter is enabled
+        bool any_filter_enabled = current_filter_.level_filter_enabled ||
+                               current_filter_.tag_filter_enabled ||
+                               current_filter_.regex_filter_enabled;
+
+        if (!data_->getFilteredIndices().empty()) {
+            // Use filtered data
+            int fetch_count = std::min(BUFFER_SIZE, static_cast<int>(data_->getFilteredCount()));
+
+            temp_buffer->reserve(fetch_count);
+            for (int i = 0; i < fetch_count; ++i) {
+                int data_index = static_cast<int>(data_->getFilteredIndices()[i]);
+
+                const LogEntry* ptr = data_->entryAt(data_index);
+                if (ptr) {
+                    const LogEntry& entry = *ptr;
+
+                    BufferedRow row;
+                    row.data_index = data_index;
+                    row.level = QString::fromStdString(entry.level).toUpper();
+                    row.timestamp = QString::fromStdString(entry.timestamp);
+                    row.process_id = QString::number(entry.process_id);
+                    row.thread_id = QString::number(entry.thread_id);
+                    row.tag = QString::fromStdString(entry.tag);
+                    row.content = QString::fromStdString(entry.content);
+
+                    temp_buffer->append(row);
+                }
+            }
+        } else {
+            // No filtered indices
+            if (any_filter_enabled) {
+                // Filter is applied but has 0 matches - show empty table
+                // Do not buffer any rows
+            } else {
+                // No filter applied - show all data
+                int fetch_count = std::min(BUFFER_SIZE, static_cast<int>(data_->entryCount()));
+
+                temp_buffer->reserve(fetch_count);
+                for (int i = 0; i < fetch_count; ++i) {
+                    const LogEntry* ptr = data_->entryAt(i);
+                    if (ptr) {
+                        const LogEntry& entry = *ptr;
+
+                        BufferedRow row;
+                        row.data_index = i;
+                        row.level = QString::fromStdString(entry.level).toUpper();
+                        row.timestamp = QString::fromStdString(entry.timestamp);
+                        row.process_id = QString::number(entry.process_id);
+                        row.thread_id = QString::number(entry.thread_id);
+                        row.tag = QString::fromStdString(entry.tag);
+                        row.content = QString::fromStdString(entry.content);
+
+                        temp_buffer->append(row);
+                    }
+                }
+            }
+        }
+
+        // Swap buffers on main thread - use pointer swap to avoid copying
+        QMetaObject::invokeMethod(this, [this, temp_buffer]() {
+            visible_rows_.swap(*temp_buffer);
+            delete temp_buffer;
+        }, Qt::QueuedConnection);
+    });
+
+    buffer_watcher_->setFuture(future);
 }
 
 QString LogModel::formatDisplayRole(const QModelIndex& index) const {
