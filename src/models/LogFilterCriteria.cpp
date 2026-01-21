@@ -103,9 +103,15 @@ bool LogFilterCriteria::matchesLevel(const LogEntry& entry) const {
 
     std::string entry_level_lower = entry.getLevelLower();
 
-    // Check if entry level is in selected levels (all lowercase)
+    // Check if entry level is in selected levels
+    // selected_levels may be uppercase (from ToolbarView), so convert both to lowercase for comparison
     for (const auto& level : selected_levels) {
-        if (entry_level_lower == level) {
+        std::string selected_level_lower = level;
+        std::transform(selected_level_lower.begin(), selected_level_lower.end(),
+                     selected_level_lower.begin(),
+                     ::tolower);
+
+        if (entry_level_lower == selected_level_lower) {
             return true;
         }
     }
@@ -143,4 +149,32 @@ bool LogFilterCriteria::matchesRegex(const LogEntry& entry) const {
     QRegularExpressionMatch match = regex.match(search_text);
 
     return match.hasMatch();
+}
+
+std::vector<LogFilterCriteria::RegexMatch> LogFilterCriteria::getRegexMatches(const LogEntry& entry) const {
+    std::vector<RegexMatch> matches;
+
+    if (!regex_filter_enabled || regex_pattern.isEmpty()) {
+        return matches;
+    }
+
+    QRegularExpression regex = getCompiledRegex();
+    if (!regex.isValid()) {
+        return matches;
+    }
+
+    // Search in both tag and content
+    QString search_text = QString::fromStdString(entry.tag + " " + entry.content);
+
+    QRegularExpressionMatchIterator it = regex.globalMatch(search_text);
+    while (it.hasNext()) {
+        QRegularExpressionMatch match = it.next();
+        RegexMatch regex_match;
+        regex_match.start_pos = static_cast<size_t>(match.capturedStart());
+        regex_match.end_pos = static_cast<size_t>(match.capturedEnd());
+        regex_match.matched_text = match.captured();
+        matches.push_back(regex_match);
+    }
+
+    return matches;
 }

@@ -7,9 +7,9 @@
 #include <vector>
 #include <string>
 #include <unordered_set>
-#include <mutex>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 // Forward declaration
 class LogFilterCriteria;
@@ -103,7 +103,6 @@ signals:
 
 private:
     std::vector<LogEntry> entries_;
-    mutable std::mutex data_mutex_;  // Thread safety for background loading
 
     // Filtering (live data)
     std::vector<size_t> filtered_indices;  // Indices of entries matching current filter
@@ -119,6 +118,9 @@ private:
     size_t valid_entries;
     size_t malformed_lines;      // Skipped per spec requirements
     std::uintmax_t parse_time_ms;
+
+    // Thread safety
+    mutable std::mutex mutex_;
 };
 
 #endif // PARSEDLOGDATA_H

@@ -79,18 +79,19 @@ signals:
     void resetFilterRequested();
 
     /**
-     * @brief Display settings requested signal
-     *
-     * @param scheme Color scheme to apply
-     */
-    void displaySettingsRequested(const ColorScheme& scheme);
-
-    /**
      * @brief Window closing signal
      *
      * Emitted when window is about to close
      */
     void windowClosing();
+
+private slots:
+    /**
+     * @brief Display settings requested slot
+     *
+     * Opens color settings dialog and applies selected scheme
+     */
+    void onDisplaySettingsRequested();
 
 private slots:
     /**

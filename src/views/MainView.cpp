@@ -2,6 +2,7 @@
 #include "ToolbarView.h"
 #include "LogTableView.h"
 #include "StatusView.h"
+#include "ColorSettingsDialog.h"
 #include "models/LogModel.h"
 
 #include <QMessageBox>
@@ -58,24 +59,34 @@ void MainView::setPresenter(MainPresenter* presenter) {
     // Store presenter pointer
     presenter_ = presenter;
 
+    // IMPORTANT: Call presenter->setView() to establish bidirectional connection
+    // This will call MainPresenter::connectViewSignals() internally
+    if (presenter_) {
+        presenter_->setView(this);
+        qDebug() << "Presenter setView() called";
+    }
+
+    // Connect ToolbarView signals to MainView signals (forwarding pattern)
+    if (toolbar_view_) {
+        connect(toolbar_view_, &ToolbarView::openFileRequested,
+                this, &MainView::openFileRequested);
+
+        connect(toolbar_view_, &ToolbarView::filterRequested,
+                this, &MainView::filterRequested);
+
+        connect(toolbar_view_, &ToolbarView::resetFilterRequested,
+                this, &MainView::resetFilterRequested);
+
+        connect(toolbar_view_, &ToolbarView::displaySettingsRequested,
+                this, &MainView::onDisplaySettingsRequested);
+
+        qDebug() << "ToolbarView signals connected to MainView";
+    }
+
     // Connect new presenter signals (Observer pattern)
     if (presenter_) {
         connectPresenterSignals();
-
-        // Connect ToolbarView signals to MainView signals (forwarding pattern)
-        if (toolbar_view_) {
-            connect(toolbar_view_, &ToolbarView::openFileRequested,
-                    this, &MainView::openFileRequested);
-
-            connect(toolbar_view_, &ToolbarView::filterRequested,
-                    this, &MainView::filterRequested);
-
-            connect(toolbar_view_, &ToolbarView::resetFilterRequested,
-                    this, &MainView::resetFilterRequested);
-
-            connect(toolbar_view_, &ToolbarView::displaySettingsRequested,
-                    this, &MainView::displaySettingsRequested);
-        }
+        qDebug() << "Presenter connected to MainView";
 
         // Update view with initial data
         // This triggers dataChanged signal through presenter
@@ -182,6 +193,29 @@ void MainView::onStatusUpdate(const QString& message) {
     qDebug() << "Status:" << message;
 }
 
+void MainView::onDisplaySettingsRequested() {
+    // Get current color scheme from presenter
+    if (!presenter_) {
+        qWarning() << "Presenter is null, cannot open display settings";
+        return;
+    }
+
+    const ColorScheme* current_scheme = presenter_->model()->colorScheme();
+    if (!current_scheme) {
+        qWarning() << "Current color scheme is null";
+        return;
+    }
+
+    // Create and show color settings dialog
+    ColorSettingsDialog dialog(*current_scheme, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        // Apply new color scheme
+        ColorScheme new_scheme = dialog.getColorScheme();
+        presenter_->model()->setColorScheme(new_scheme);
+        presenter_->saveSettings();
+    }
+}
+
 void MainView::setupUI() {
     setWindowTitle("SimpleLogView");
     setMinimumSize(400, 300); // 50% of typical 800x600
@@ -193,20 +227,28 @@ void MainView::setupUI() {
 }
 
 void MainView::setupLayouts() {
-    main_layout_ = new QVBoxLayout(this);
+    // Create central widget for QMainWindow
+    QWidget* central_widget = new QWidget(this);
+    main_layout_ = new QVBoxLayout(central_widget);
+    main_layout_->setContentsMargins(0, 0, 0, 0);
+    main_layout_->setSpacing(0);
 
     // Top layout: toolbar
     top_layout_ = new QHBoxLayout();
+    top_layout_->setContentsMargins(5, 5, 5, 5);
+    top_layout_->setSpacing(5);
     top_layout_->addWidget(toolbar_view_.data());
 
     // Center layout: table view
     center_layout_ = new QVBoxLayout();
-    center_layout_->addWidget(log_table_view_.data());
     center_layout_->setContentsMargins(0, 0, 0, 0);
     center_layout_->setSpacing(0);
+    center_layout_->addWidget(log_table_view_.data());
 
     // Bottom layout: status bar
     bottom_layout_ = new QHBoxLayout();
+    bottom_layout_->setContentsMargins(5, 5, 5, 5);
+    bottom_layout_->setSpacing(5);
     bottom_layout_->addWidget(status_view_.data());
 
     // Add all layouts to main layout
@@ -214,7 +256,8 @@ void MainView::setupLayouts() {
     main_layout_->addLayout(center_layout_, 1); // Stretch table
     main_layout_->addLayout(bottom_layout_);
 
-    setLayout(main_layout_);
+    // Set central widget for QMainWindow
+    setCentralWidget(central_widget);
 
     // Set size policy
     log_table_view_.data()->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

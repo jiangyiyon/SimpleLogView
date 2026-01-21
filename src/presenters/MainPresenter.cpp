@@ -32,6 +32,10 @@ void MainPresenter::setView(MainView* view) {
     view_ = view;
 
     if (view_) {
+        // Connect Model signals to Presenter slots
+        connectModelSignals();
+
+        // Connect View signals to Presenter slots
         connectViewSignals();
 
         // Load saved settings
@@ -192,9 +196,8 @@ QStringList MainPresenter::detectedLevels() const {
         return QStringList();
     }
 
-    // For now, return empty list
-    // TODO: Access ParsedLogData for detected levels when API is exposed
-    return QStringList();
+    // Get detected levels from model
+    return model_->detectedLevels();
 }
 
 QStringList MainPresenter::detectedTags() const {
@@ -202,9 +205,8 @@ QStringList MainPresenter::detectedTags() const {
         return QStringList();
     }
 
-    // For now, return empty list
-    // TODO: Access ParsedLogData for detected tags when API is exposed
-    return QStringList();
+    // Get detected tags from model
+    return model_->detectedTags();
 }
 
 void MainPresenter::connectModelSignals() {
@@ -214,10 +216,16 @@ void MainPresenter::connectModelSignals() {
 
     // Connect model signals (Observer pattern)
     connect(model_.data(), &LogModel::fileLoaded,
-            this, &MainPresenter::onModelFileLoaded);
+            this, &MainPresenter::onModelFileLoaded, Qt::QueuedConnection);
 
+    // Use QueuedConnection to avoid recursive locking
+    // setColorScheme() holds mutex_ and emits dataChanged
+    // onModelDataChanged() calls detectedLevels() which also tries to acquire mutex_
+    // QueuedConnection ensures the signal is processed in the next event loop,
+    // after setColorScheme() has released the mutex
     connect(model_.data(), &LogModel::dataChanged,
-            this, &MainPresenter::onModelDataChanged);
+            this, &MainPresenter::onModelDataChanged,
+            Qt::QueuedConnection);
 }
 
 void MainPresenter::connectViewSignals() {
@@ -235,11 +243,10 @@ void MainPresenter::connectViewSignals() {
     connect(view_, &MainView::resetFilterRequested,
             this, &MainPresenter::onViewResetFilterRequested);
 
-    connect(view_, &MainView::displaySettingsRequested,
-            this, &MainPresenter::onViewDisplaySettingsRequested);
-
     connect(view_, &MainView::windowClosing,
             this, &MainPresenter::onViewWindowClosing);
+
+    qDebug() << "View signals connected to presenter";
 }
 
 void MainPresenter::disconnectModelSignals() {
@@ -268,9 +275,6 @@ void MainPresenter::disconnectViewSignals() {
     disconnect(view_, &MainView::resetFilterRequested,
             this, &MainPresenter::onViewResetFilterRequested);
 
-    disconnect(view_, &MainView::displaySettingsRequested,
-            this, &MainPresenter::onViewDisplaySettingsRequested);
-
     disconnect(view_, &MainView::windowClosing,
             this, &MainPresenter::onViewWindowClosing);
 }
@@ -280,7 +284,13 @@ void MainPresenter::onModelFileLoaded(bool success, const QString& filePath, con
         // Get entry count
         int entry_count = model_->totalEntryCount();
 
+        // Emit file loading completed signal first (this will enable toolbar)
         emit fileLoadingCompleted(filePath, entry_count);
+
+        // Then update view with new data (including filter options)
+        // This ensures toolbar is enabled before we update the combo boxes
+        updateViewWithNewData();
+
         emit statusUpdate(QString("Loaded %1 entries from %2")
                       .arg(entry_count)
                       .arg(QFileInfo(filePath).fileName()));
@@ -306,12 +316,18 @@ void MainPresenter::onModelFileLoaded(bool success, const QString& filePath, con
 }
 
 void MainPresenter::onModelDataChanged() {
-    // Model data changed, update view
-    updateViewWithNewData();
+    // Model data changed, update status bar
     updateStatusBar();
+
+    // Note: We don't call updateViewWithNewData() here because:
+    // 1. setColorScheme() emits dataChanged, but color changes don't affect filter options
+    // 2. filter operations already call updateViewWithNewData() directly in onModelFileLoaded()
+    // 3. The view automatically refreshes through Qt's model/view signals
 }
 
 void MainPresenter::onViewOpenFileRequested() {
+    qDebug() << "onViewOpenFileRequested called";
+
     // Open file dialog
     QString filePath = QFileDialog::getOpenFileName(
         view_.data(),
@@ -319,6 +335,8 @@ void MainPresenter::onViewOpenFileRequested() {
         "", // Starting directory (empty = last used)
         "Log Files (*.log *.txt);;All Files (*.*)"
     );
+
+    qDebug() << "Selected file:" << filePath;
 
     if (!filePath.isEmpty()) {
         openFile(filePath);
@@ -333,16 +351,6 @@ void MainPresenter::onViewFilterRequested(const LogFilterCriteria& filter) {
 void MainPresenter::onViewResetFilterRequested() {
     // Reset filter
     resetFilter();
-}
-
-void MainPresenter::onViewDisplaySettingsRequested(const ColorScheme& scheme) {
-    // Apply color scheme
-    model_->setColorScheme(scheme);
-
-    // Save settings
-    saveSettings();
-
-    emit statusUpdate("Display settings updated");
 }
 
 void MainPresenter::onViewWindowClosing() {
@@ -370,6 +378,11 @@ void MainPresenter::updateViewWithNewData() {
     if (!view_) {
         return;
     }
+
+    // Update filter options (levels and tags)
+    QStringList levels = detectedLevels();
+    QStringList tags = detectedTags();
+    view_->updateFilterOptions(levels, tags);
 
     // Update view with new data from model
     // This will trigger view refresh through Qt signals

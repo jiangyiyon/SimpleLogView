@@ -74,6 +74,14 @@ public:
     // Matching interface
     bool matches(const LogEntry& entry) const;
 
+    // Get regex matches for highlighting
+    struct RegexMatch {
+        size_t start_pos;
+        size_t end_pos;
+        QString matched_text;
+    };
+    std::vector<RegexMatch> getRegexMatches(const LogEntry& entry) const;
+
     // Operator overloads for composite pattern
     bool operator==(const LogFilterCriteria& other) const;
     bool operator!=(const LogFilterCriteria& other) const;

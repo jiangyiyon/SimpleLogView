@@ -1,14 +1,17 @@
 #include "ToolbarView.h"
+#include "ColorSettingsDialog.h"
 #include <QFileDialog>
-#include <QCheckBox>
 
 ToolbarView::ToolbarView(QWidget* parent)
     : QWidget(parent)
     , open_button_(nullptr)
     , level_label_(nullptr)
-    , level_combo_(nullptr)
+    , level_button_(nullptr)
     , tag_label_(nullptr)
-    , tag_combo_(nullptr)
+    , tag_button_(nullptr)
+    , regex_label_(nullptr)
+    , regex_edit_(nullptr)
+    , apply_button_(nullptr)
     , reset_button_(nullptr)
     , settings_button_(nullptr)
 {
@@ -22,90 +25,52 @@ ToolbarView::~ToolbarView() {
 
 void ToolbarView::setEnabled(bool enabled) {
     open_button_->setEnabled(enabled);
-    level_combo_->setEnabled(enabled);
-    tag_combo_->setEnabled(enabled);
+    level_button_->setEnabled(enabled);
+    tag_button_->setEnabled(enabled);
+    regex_edit_->setEnabled(enabled);
+    apply_button_->setEnabled(enabled);
     reset_button_->setEnabled(enabled);
     settings_button_->setEnabled(enabled);
 }
 
 void ToolbarView::updateLevelOptions(const QStringList& levels) {
-    if (!level_combo_) {
+    if (!level_button_) {
         return;
     }
 
-    level_combo_->blockSignals(true);
-    level_combo_->clear();
-
-    // Add "All" option (no filter)
-    level_combo_->addItem("All", QVariant(QStringList())); // Empty list = no filter
-
-    // Add level options with checkboxes
-    for (const QString& level : levels) {
-        // For MVP, use simple combo (checkboxes in later increment)
-        level_combo_->addItem(level);
-    }
-
-    level_combo_->blockSignals(false);
-
-    // Select "All" by default
-    level_combo_->setCurrentIndex(0);
+    level_button_->updateOptions(levels);
 }
 
 void ToolbarView::updateTagOptions(const QStringList& tags) {
-    if (!tag_combo_) {
+    if (!tag_button_) {
         return;
     }
 
-    tag_combo_->blockSignals(true);
-    tag_combo_->clear();
-
-    // Add "All" option (no filter)
-    tag_combo_->addItem("All", QVariant(QStringList())); // Empty list = no filter
-
-    // Add tag options
-    for (const QString& tag : tags) {
-        tag_combo_->addItem(tag);
-    }
-
-    tag_combo_->blockSignals(false);
-
-    // Select "All" by default
-    tag_combo_->setCurrentIndex(0);
+    tag_button_->updateOptions(tags);
 }
 
 QStringList ToolbarView::getSelectedLevels() const {
-    QStringList levels;
-    int current_index = level_combo_->currentIndex();
-
-    if (current_index <= 0) {
-        // "All" or no selection
-        return levels;
+    if (!level_button_) {
+        return QStringList();
     }
 
-    // For MVP, return single selection
-    QString level = level_combo_->currentText();
-    if (!level.isEmpty() && level != "All") {
-        levels.append(level);
-    }
-
-    return levels;
+    return level_button_->getSelectedOptions();
 }
 
 QStringList ToolbarView::getSelectedTags() const {
-    QStringList tags;
-    int current_index = tag_combo_->currentIndex();
-
-    if (current_index <= 0) {
-        // "All" or no selection
-        return tags;
+    if (!tag_button_) {
+        return QStringList();
     }
 
-    QString tag = tag_combo_->currentText();
-    if (!tag.isEmpty() && tag != "All") {
-        tags.append(tag);
+    return tag_button_->getSelectedOptions();
+}
+
+QString ToolbarView::getRegexPattern() const {
+    if (!regex_edit_) {
+        return QString();
     }
 
-    return tags;
+    return regex_edit_->text().trimmed();
 }
 
 void ToolbarView::setupUI() {
@@ -121,17 +86,38 @@ void ToolbarView::setupUI() {
 
     // Level filter
     level_label_ = new QLabel("Level:", this);
-    level_combo_ = new QComboBox(this);
-    level_combo_->setObjectName("levelCombo");
-    level_combo_->setToolTip("Filter by log level");
-    level_combo_->setMinimumWidth(100);
+    level_button_ = new MultiSelectButton("All", "Filter by log level (multi-select)", this);
+    level_button_->setMinimumWidth(120);
 
     // Tag filter
     tag_label_ = new QLabel("Tag:", this);
-    tag_combo_ = new QComboBox(this);
-    tag_combo_->setObjectName("tagCombo");
-    tag_combo_->setToolTip("Filter by tag");
-    tag_combo_->setMinimumWidth(100);
+    tag_button_ = new MultiSelectButton("All", "Filter by tag (multi-select)", this);
+    tag_button_->setMinimumWidth(120);
+
+    // Regex filter
+    regex_label_ = new QLabel("Regex:", this);
+
+    regex_edit_ = new QLineEdit(this);
+    regex_edit_->setObjectName("regexEdit");
+    regex_edit_->setPlaceholderText("Enter regex pattern...");
+    regex_edit_->setToolTip("Enter regular expression to filter log content");
+    regex_edit_->setMinimumWidth(150);
+    regex_edit_->setStyleSheet(
+        "QLineEdit {"
+        "  border: 1px solid #ccc;"
+        "  border-radius: 3px;"
+        "  padding: 2px 5px;"
+        "  background-color: #fff;"
+        "}"
+        "QLineEdit:focus {"
+        "  border: 1px solid #4a90e2;"
+        "}"
+    );
+
+    apply_button_ = new QPushButton("Apply", this);
+    apply_button_->setObjectName("applyButton");
+    apply_button_->setToolTip("Apply regex filter");
+    apply_button_->setMinimumWidth(60);
 
     // Reset filter button
     reset_button_ = new QPushButton("Reset", this);
@@ -146,9 +132,12 @@ void ToolbarView::setupUI() {
     // Add widgets to layout
     layout->addWidget(open_button_);
     layout->addWidget(level_label_);
-    layout->addWidget(level_combo_);
+    layout->addWidget(level_button_);
     layout->addWidget(tag_label_);
-    layout->addWidget(tag_combo_);
+    layout->addWidget(tag_button_);
+    layout->addWidget(regex_label_);
+    layout->addWidget(regex_edit_);
+    layout->addWidget(apply_button_);
     layout->addWidget(reset_button_);
     layout->addWidget(settings_button_);
     layout->addStretch();
@@ -160,35 +149,59 @@ void ToolbarView::setupConnections() {
     // Connect open button
     connect(open_button_, &QPushButton::clicked,
             this, [this]() {
+                qDebug() << "Open button clicked";
                 emit openFileRequested();
             });
 
-    // Connect level combo
-    connect(level_combo_, QOverload<const QString&>::of(&QComboBox::currentTextChanged),
-            this, [this]() {
+    // Connect level button selection changes
+    connect(level_button_, &MultiSelectButton::selectionChanged,
+            this, [this](const QStringList& selected_levels) {
+                Q_UNUSED(selected_levels);
                 applyCurrentFilter();
             });
 
-    // Connect tag combo
-    connect(tag_combo_, QOverload<const QString&>::of(&QComboBox::currentTextChanged),
+    // Connect tag button selection changes
+    connect(tag_button_, &MultiSelectButton::selectionChanged,
+            this, [this](const QStringList& selected_tags) {
+                Q_UNUSED(selected_tags);
+                applyCurrentFilter();
+            });
+
+    // Connect apply button
+    connect(apply_button_, &QPushButton::clicked,
             this, [this]() {
+                qDebug() << "Apply button clicked";
                 applyCurrentFilter();
             });
 
     // Connect reset button
     connect(reset_button_, &QPushButton::clicked,
             this, [this]() {
+                qDebug() << "Reset button clicked";
+
+                // Reset level selections
+                if (level_button_) {
+                    level_button_->resetSelection();
+                }
+
+                // Reset tag selections
+                if (tag_button_) {
+                    tag_button_->resetSelection();
+                }
+
+                // Clear regex input
+                if (regex_edit_) {
+                    regex_edit_->clear();
+                }
+
+                // Emit reset request after state is updated
                 emit resetFilterRequested();
-                level_combo_->setCurrentIndex(0);
-                tag_combo_->setCurrentIndex(0);
             });
 
     // Connect settings button
     connect(settings_button_, &QPushButton::clicked,
             this, [this]() {
-                // For MVP, we'll use default color scheme
-                ColorScheme default_scheme;
-                emit displaySettingsRequested(default_scheme);
+                emit displaySettingsRequested();
             });
 }
 
@@ -211,8 +224,11 @@ void ToolbarView::applyCurrentFilter() {
     }
     filter.tag_filter_enabled = !tags.isEmpty();
 
-    // No regex filter in MVP (User Story 2)
-    filter.regex_filter_enabled = false;
+    // Regex filter
+    QString regex_pattern = getRegexPattern();
+    filter.regex_pattern = regex_pattern;
+    filter.regex_filter_enabled = !regex_pattern.isEmpty();
+    filter.regex_case_sensitive = false; // Case-insensitive by default
 
     emit filterRequested(filter);
 }

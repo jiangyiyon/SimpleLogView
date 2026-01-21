@@ -6,20 +6,23 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QLabel>
+#include <QLineEdit>
 
 #include "models/ColorScheme.h"
 #include "models/LogFilterCriteria.h"
+#include "MultiSelectButton.h"
 
 /**
  * @brief Toolbar with file and filter controls
  *
  * @details Provides file open button and filter controls
- * for level and tag filtering.
+ * for level, tag, and regex filtering.
  *
  * Components:
  * - Open file button
- * - Level filter dropdown
- * - Tag filter dropdown
+ * - Level filter dropdown (multi-select)
+ * - Tag filter dropdown (multi-select)
+ * - Regex filter input field
  * - Reset filter button
  *
  * @pattern Composite (Design Pattern)
@@ -48,6 +51,7 @@ public:
     // Get current filter selections
     QStringList getSelectedLevels() const;
     QStringList getSelectedTags() const;
+    QString getRegexPattern() const;
 
 signals:
     /**
@@ -77,15 +81,18 @@ signals:
      *
      * Mediator pattern: View signals settings request to Presenter
      */
-    void displaySettingsRequested(const ColorScheme& scheme);
+    void displaySettingsRequested();
 
 private:
     // UI components
     QPushButton* open_button_;
     QLabel* level_label_;
-    QComboBox* level_combo_;
+    MultiSelectButton* level_button_;  // Multi-select button for levels
     QLabel* tag_label_;
-    QComboBox* tag_combo_;
+    MultiSelectButton* tag_button_;   // Multi-select button for tags
+    QLabel* regex_label_;
+    QLineEdit* regex_edit_;           // Regex input field
+    QPushButton* apply_button_;        // Apply button for regex
     QPushButton* reset_button_;
     QPushButton* settings_button_;
 

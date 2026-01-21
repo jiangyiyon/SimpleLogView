@@ -117,7 +117,6 @@ private slots:
     void onViewOpenFileRequested();
     void onViewFilterRequested(const LogFilterCriteria& filter);
     void onViewResetFilterRequested();
-    void onViewDisplaySettingsRequested(const ColorScheme& scheme);
     void onViewWindowClosing();
 
 private:

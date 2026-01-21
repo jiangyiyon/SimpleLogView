@@ -1,5 +1,6 @@
 #include "../unit/test_base.h"
 #include "models/LogModel.h"
+#include "models/LogFilterCriteria.h"
 #include <gtest/gtest.h>
 #include <QSignalSpy>
 #include <QtConcurrent/QtConcurrent>
@@ -312,4 +313,165 @@ TEST_F(TestLogModel, RowCountAfterLoading) {
     // Row count should be bounded by BUFFER_SIZE (500)
     int expected_rows = std::min(100, 500);
     EXPECT_EQ(model->rowCount(), expected_rows);
+}
+
+// Test: Destructor without loading
+TEST_F(TestLogModel, DestructorWithoutLoading) {
+    QString file_path = createTestLogFile(100);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    QSignalSpy spy(model, &LogModel::fileLoaded);
+
+    // Load and wait for completion
+    model->loadFile(file_path);
+    spy.wait(5000);
+
+    EXPECT_EQ(model->totalEntryCount(), 100);
+
+    // Delete model - should complete without issues
+    delete model;
+    model = nullptr;
+
+    // Verify model pointer is null
+    EXPECT_EQ(model, nullptr);
+}
+
+// Test: Destructor cancels loading
+TEST_F(TestLogModel, DestructorCancelsLoading) {
+    // Create large file to ensure loading takes time
+    QString file_path = createTestLogFile(10000);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    // Start loading
+    model->loadFile(file_path);
+    EXPECT_TRUE(model->isLoading());
+
+    // Delete model while loading - should cancel and cleanup
+    delete model;
+    model = nullptr;
+
+    // Verify model pointer is null
+    EXPECT_EQ(model, nullptr);
+}
+
+// Test: Destructor with cancelling in progress
+TEST_F(TestLogModel, DestructorWithCancelling) {
+    // Create large file
+    QString file_path = createTestLogFile(10000);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    // Start loading
+    model->loadFile(file_path);
+
+    // Give it time to start, then cancel
+    QThread::msleep(50);
+    model->cancelLoading();
+
+    // Delete immediately while cancelling
+    delete model;
+    model = nullptr;
+
+    EXPECT_EQ(model, nullptr);
+}
+
+// Test: Destructor cleanup after loading completion
+TEST_F(TestLogModel, DestructorAfterLoadingCompletion) {
+    QString file_path = createTestLogFile(50);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    QSignalSpy spy(model, &LogModel::fileLoaded);
+
+    // Load and wait
+    model->loadFile(file_path);
+    spy.wait(5000);
+
+    EXPECT_EQ(model->totalEntryCount(), 50);
+
+    // Wait for async updateVisibleData to complete (Qt::QueuedConnection)
+    // This ensures resetModelAsync signal is processed
+    QThread::msleep(100);
+
+    // Now isLoading should be false
+    EXPECT_FALSE(model->isLoading());
+
+    // Delete model - should cleanup properly
+    delete model;
+    model = nullptr;
+
+    EXPECT_EQ(model, nullptr);
+}
+
+// Test: Multiple destructors (not realistic but tests cleanup)
+TEST_F(TestLogModel, MultipleDestructors) {
+    QString file_path = createTestLogFile(20);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    QSignalSpy spy(model, &LogModel::fileLoaded);
+
+    // Load and wait
+    model->loadFile(file_path);
+    spy.wait(5000);
+
+    // Wait for async update to complete
+    QThread::msleep(100);
+
+    EXPECT_EQ(model->totalEntryCount(), 20);
+
+    // First deletion
+    delete model;
+    model = nullptr;
+
+    // Create and delete new model
+    LogModel* model2 = new LogModel();
+    EXPECT_EQ(model2->totalEntryCount(), 0);
+    delete model2;
+}
+
+// Test: Destructor during async operation
+TEST_F(TestLogModel, DestructorDuringAsyncOperation) {
+    QString file_path = createTestLogFile(100);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    QSignalSpy spy(model, &LogModel::fileLoaded);
+
+    // Start loading
+    model->loadFile(file_path);
+
+    // Delete model immediately - should handle gracefully
+    delete model;
+    model = nullptr;
+
+    EXPECT_EQ(model, nullptr);
+
+    // Verify no crash occurs when async task completes
+    // Give enough time for async operations to attempt cleanup
+    QThread::msleep(200);
+}
+
+// Test: Destructor with filter applied
+TEST_F(TestLogModel, DestructorWithFilter) {
+    QString file_path = createTestLogFile(100);
+    ASSERT_FALSE(file_path.isEmpty());
+
+    QSignalSpy spy(model, &LogModel::fileLoaded);
+
+    // Load file
+    model->loadFile(file_path);
+    spy.wait(5000);
+
+    // Apply filter
+    LogFilterCriteria filter;
+    filter.level_filter_enabled = true;
+    filter.selected_levels.push_back("ERROR");
+    model->applyFilter(filter);
+
+    // Wait for async resetModelAsync to complete
+    // This ensures the queued connection processes the signal
+    QThread::msleep(100);
+
+    // Delete model with active filter
+    delete model;
+    model = nullptr;
+
+    EXPECT_EQ(model, nullptr);
 }

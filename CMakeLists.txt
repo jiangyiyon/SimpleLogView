@@ -42,6 +42,12 @@ file(GLOB VIEW_SOURCES
 )
 set(SOURCES ${SOURCES} ${VIEW_SOURCES})
 
+# Add ColorSettingsDialog and HighlightDelegate explicitly
+set(SOURCES ${SOURCES}
+    src/views/ColorSettingsDialog.cpp
+    src/views/HighlightDelegate.cpp
+)
+
 # Presenter Layer
 file(GLOB PRESENTER_SOURCES
     src/presenters/*.cpp
@@ -61,7 +67,12 @@ file(GLOB WIDGET_SOURCES
 set(SOURCES ${SOURCES} ${WIDGET_SOURCES})
 
 # Main executable
-add_executable(${PROJECT_NAME} ${SOURCES})
+# WIN32 flag removes console window on Windows
+if(WIN32)
+    add_executable(${PROJECT_NAME} WIN32 ${SOURCES})
+else()
+    add_executable(${PROJECT_NAME} ${SOURCES})
+endif()
 
 # Include directories (modern CMake)
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -69,6 +80,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/src/models
     ${CMAKE_SOURCE_DIR}/src/presenters
     ${CMAKE_SOURCE_DIR}/src/utils
+    ${CMAKE_SOURCE_DIR}/src/views
 )
 
 # Link Qt libraries
@@ -104,6 +116,7 @@ target_include_directories(${PROJECT_NAME}_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src/models
     ${CMAKE_SOURCE_DIR}/src/presenters
     ${CMAKE_SOURCE_DIR}/src/utils
+    ${CMAKE_SOURCE_DIR}/src/views
     ${Qt6_Test_INCLUDE_DIRS}
 )
 

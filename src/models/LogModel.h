@@ -12,6 +12,7 @@
 
 #include "ParsedLogData.h"
 #include "ColorScheme.h"
+#include "LogFilterCriteria.h"
 
 /**
  * @brief Log data model with lazy loading and Observer pattern
@@ -77,6 +78,10 @@ public:
     void applyFilter(const LogFilterCriteria& filter);
     void clearFilter();
 
+    // Get detected levels/tags from parsed data
+    QStringList detectedLevels() const;
+    QStringList detectedTags() const;
+
     // Colors
     void setColorScheme(const ColorScheme& scheme);
     const ColorScheme* colorScheme() const;
@@ -93,10 +98,26 @@ signals:
      */
     void fileLoaded(bool success, const QString& filePath, const QString& error_message);
 
+    /**
+     * @brief Signal to update visible data on main thread
+     *
+     * This signal is emitted from worker thread and handled on main thread
+     * to safely update visible_rows_ and reset the model
+     */
+    void updateVisibleData();
+
+    /**
+     * @brief Signal to reset model asynchronously
+     *
+     * Emitted to avoid calling beginResetModel() while holding mutex_,
+     * preventing potential lock contention with Qt's model callbacks
+     */
+    void resetModelAsync();
+
 private:
     // Data
     QPointer<ParsedLogData> data_;
-    std::unique_ptr<ColorScheme> color_scheme_; ;
+    std::unique_ptr<ColorScheme> color_scheme_;
 
     // Lazy loading buffer
     struct BufferedRow {
@@ -109,6 +130,9 @@ private:
         QString content;
     };
     QVector<BufferedRow> visible_rows_;
+
+    // Current filter (to distinguish "no filter" from "filter with 0 results")
+    LogFilterCriteria current_filter_;
 
     // Loading state
     std::atomic_bool is_loading_ = false;
@@ -131,6 +155,10 @@ private:
     // Async loading helper
     void loadFileAsync(const QString& filePath);
     void cleanupResources();
+
+    // Internal helper: get entry at row (caller must hold mutex_)
+    const LogEntry& entryAtInternal(int row) const;
+
     // Buffer size for lazy loading (number of rows to keep in memory)
     static constexpr int BUFFER_SIZE = 500;
 };

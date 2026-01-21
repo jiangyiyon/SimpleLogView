@@ -1,4 +1,5 @@
 #include "LogTableView.h"
+#include "HighlightDelegate.h"
 #include <QClipboard>
 #include <QApplication>
 #include <QMenu>
@@ -41,6 +42,9 @@ LogTableView::LogTableView(QWidget* parent)
 
     // Setup context menu
     setupContextMenu();
+
+    // Setup highlight delegate for content column
+    setupHighlightDelegate();
 }
 
 LogTableView::~LogTableView() {
@@ -58,6 +62,12 @@ void LogTableView::setModel(QAbstractTableModel* model) {
     setColumnWidth(3, 80);  // Thread ID
     setColumnWidth(4, 100); // Tag
     setColumnWidth(5, 500); // Content (largest)
+}
+
+void LogTableView::setupHighlightDelegate() {
+    // Set highlight delegate for content column (column 5)
+    HighlightDelegate* content_delegate = new HighlightDelegate(this);
+    setItemDelegateForColumn(5, content_delegate);
 }
 
 void LogTableView::setColumnWidth(int column, int width) {

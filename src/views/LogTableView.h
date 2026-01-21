@@ -64,6 +64,7 @@ protected:
 private:
     // Helper methods
     void setupContextMenu();
+    void setupHighlightDelegate();
     void copySelectedRows();
     QString getSelectedRowsAsText() const;
     int getRowIndex(const QModelIndex& index);
