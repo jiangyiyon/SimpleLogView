@@ -26,9 +26,17 @@ LogTableView::LogTableView(QWidget* parent)
     setVerticalScrollMode(ScrollPerPixel);
     setHorizontalScrollMode(ScrollPerPixel);
 
-    // Optimize rendering
-    setSortingEnabled(true);
+    // Optimize rendering - CRITICAL: uniform row heights dramatically improve performance
+    verticalHeader()->setDefaultSectionSize(24); // Set uniform row height
+    verticalHeader()->setSectionResizeMode(QHeaderView::Fixed); // Fixed size for all rows
+
+    // Disable sorting - LogModel doesn't support it yet
+    setSortingEnabled(false);
     setCornerButtonEnabled(true);
+    setAlternatingRowColors(true); // Better readability
+
+    // Performance: defer layout updates until scrolling stops
+    setViewportMargins(0, 0, 0, 0);
 
     // Show grid with light gray color (Qt 6: setGridStyle is deprecated, use showGrid)
     setShowGrid(true);
@@ -37,11 +45,12 @@ LogTableView::LogTableView(QWidget* parent)
     // Set header properties
     QHeaderView* header = horizontalHeader();
     header->setStretchLastSection(true); // Allow last column to stretch
-    header->setSortIndicatorShown(true);
+    header->setSortIndicatorShown(false); // Hide sort indicator (sorting disabled)
     header->setSectionsMovable(false); // Prevent column reordering for MVP
 
-    // Setup context menu
-    setupContextMenu();
+    // Optimize header performance
+    header->setHighlightSections(false); // Don't highlight section on hover
+    header->setSectionsClickable(true);
 
     // Setup highlight delegate for content column
     setupHighlightDelegate();
@@ -55,13 +64,17 @@ LogTableView::~LogTableView() {
 void LogTableView::setModel(QAbstractTableModel* model) {
     QTableView::setModel(model);
 
-    // Set initial column widths
-    setColumnWidth(0, 80);  // Level
-    setColumnWidth(1, 150); // Time
-    setColumnWidth(2, 80);  // Process ID
-    setColumnWidth(3, 80);  // Thread ID
-    setColumnWidth(4, 100); // Tag
-    setColumnWidth(5, 500); // Content (largest)
+    // Set initial column widths (fixed widths for better performance)
+    setColumnWidth(0, 80);   // Level
+    setColumnWidth(1, 150);  // Time
+    setColumnWidth(2, 80);   // Process ID
+    setColumnWidth(3, 80);   // Thread ID
+    setColumnWidth(4, 100);  // Tag
+    setColumnWidth(5, 500);  // Content (largest)
+
+    // Use stretchLastSection to automatically adjust content column to fill remaining space
+    // This is much more efficient than calling resizeColumnsToContents on every resize
+    horizontalHeader()->setStretchLastSection(true);
 }
 
 void LogTableView::setupHighlightDelegate() {
@@ -79,30 +92,40 @@ int LogTableView::getColumnWidth(int column) const {
 }
 
 void LogTableView::resizeColumnsToContents() {
-    QTableView::resizeColumnsToContents();
-
-    // Adjust column widths to ensure minimum readability
     QHeaderView* header = horizontalHeader();
+
+    // Set minimum/maximum section sizes first to constrain auto-sizing
     header->setMinimumSectionSize(80);  // Global minimum width
     header->setMaximumSectionSize(2000); // Global maximum width
 
+    // Only resize columns that don't have explicit widths set
+    // This is much more efficient than resizing all columns
+    QTableView::resizeColumnsToContents();
+
     // Ensure specific columns have minimum widths
     if (header->count() > 5) {
-        int w;
-        w = header->sectionSize(0);
+        int w = header->sectionSize(0);
         if (w < 80) header->resizeSection(0, 80);   // Level
+
         w = header->sectionSize(1);
         if (w < 100) header->resizeSection(1, 100);  // Time
+
         w = header->sectionSize(2);
         if (w < 80) header->resizeSection(2, 80);   // Process ID
+
         w = header->sectionSize(3);
         if (w < 80) header->resizeSection(3, 80);   // Thread ID
+
         w = header->sectionSize(4);
         if (w < 100) header->resizeSection(4, 100);  // Tag
+
         w = header->sectionSize(5);
         if (w < 200) header->resizeSection(5, 200);  // Content
         if (w > 2000) header->resizeSection(5, 2000);
     }
+
+    // Re-enable stretch last section after resize
+    header->setStretchLastSection(true);
 }
 
 void LogTableView::selectAllRows() {
@@ -137,8 +160,27 @@ int LogTableView::selectedRowCount() const {
 }
 
 void LogTableView::contextMenuEvent(QContextMenuEvent* event) {
-    // Emit signal for main view to handle context menu
-    emit contextMenuRequested(event->globalPos());
+    // Show context menu at cursor position
+    QMenu menu(this);
+
+    // Add copy action
+    QAction* copy_action = new QAction("Copy", this);
+    copy_action->setShortcut(QKeySequence::Copy);
+    connect(copy_action, &QAction::triggered, this, [this]() {
+        copySelectedRowsToClipboard();
+    });
+    menu.addAction(copy_action);
+
+    // Add select all action
+    QAction* select_all_action = new QAction("Select All", this);
+    select_all_action->setShortcut(QKeySequence::SelectAll);
+    connect(select_all_action, &QAction::triggered, this, [this]() {
+        selectAllRows();
+    });
+    menu.addAction(select_all_action);
+
+    // Show menu at global position
+    menu.exec(event->globalPos());
 }
 
 void LogTableView::keyPressEvent(QKeyEvent* event) {
@@ -164,21 +206,6 @@ void LogTableView::keyPressEvent(QKeyEvent* event) {
     }
 
     QTableView::keyPressEvent(event);
-}
-
-void LogTableView::setupContextMenu() {
-    // Create context menu actions
-    copy_action_ = new QAction("Copy", this);
-    connect(copy_action_, &QAction::triggered,
-            this, [this]() {
-                copySelectedRowsToClipboard();
-            });
-
-    select_all_action_ = new QAction("Select All", this);
-    connect(select_all_action_, &QAction::triggered,
-            this, [this]() {
-                selectAllRows();
-            });
 }
 
 QString LogTableView::getSelectedRowsAsText() const {

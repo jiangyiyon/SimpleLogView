@@ -35,17 +35,15 @@ LogModel::LogModel(QObject* parent)
     // Connect updateVisibleData signal to handle on main thread
     connect(this, &LogModel::updateVisibleData, this, [this]() {
         // Buffer visible data first (outside of begin/endResetModel)
-        {
-            bufferVisibleData();
-        }
+        bufferVisibleData();
 
-        // Emit signal to reset model asynchronously (avoiding recursive lock)
+        // Emit signal to reset model asynchronously
         emit resetModelAsync();
     }, Qt::QueuedConnection);
 
     // Connect resetModelAsync to actually reset the model (called via queued connection)
     connect(this, &LogModel::resetModelAsync, this, [this]() {
-        // This runs in the event loop, not directly from any method holding mutex_
+        // This runs in the event loop, not directly from loadFileAsync
         beginResetModel();
         endResetModel();
     }, Qt::QueuedConnection);
@@ -62,11 +60,9 @@ void LogModel::cleanupResources() {
         file_load_watcher_->waitForFinished();
     }
 
-    {
-        QMutexLocker locker(&mutex_);
-        data_.clear();  
-        color_scheme_.reset(); 
-    }
+    // Main thread only, no lock needed
+    data_.clear();
+    color_scheme_.reset();
 }
 
 int LogModel::rowCount(const QModelIndex& parent) const {
@@ -74,14 +70,16 @@ int LogModel::rowCount(const QModelIndex& parent) const {
         return 0;
     }
 
-    QMutexLocker locker(&mutex_);
+    // current_filter_ is only accessed from main thread, no lock needed
+    bool has_filter = current_filter_.level_filter_enabled ||
+                       current_filter_.tag_filter_enabled ||
+                       current_filter_.regex_filter_enabled;
 
-    // If filter is active, show filtered count
-    if (!data_->getFilteredIndices().empty()) {
+    if (has_filter) {
         return static_cast<int>(data_->getFilteredCount());
     }
 
-    // Otherwise, show buffered visible rows
+    // visible_rows_ is only accessed from main thread, no lock needed
     return visible_rows_.size();
 }
 
@@ -93,10 +91,11 @@ int LogModel::columnCount(const QModelIndex& parent) const {
 }
 
 QVariant LogModel::data(const QModelIndex& index, int role) const {
-    if (!index.isValid() || index.row() < 0) {
+    if (!index.isValid() || index.row() < 0 || index.row() >= visible_rows_.size()) {
         return QVariant();
     }
 
+    // No lock needed - all accessed data is main-thread only
     if (role == Qt::DisplayRole) {
         return formatDisplayRole(index);
     } else if (role == Qt::ToolTipRole) {
@@ -133,13 +132,7 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation,
     return QVariant();
 }
 
-bool LogModel::canFetchMore(const QModelIndex& parent) const {
-    if (parent.isValid()) {
-        return false;
-    }
-
-    QMutexLocker locker(&mutex_);
-
+bool LogModel::checkCanFetchMoreInternal() const {
     // Check if any filter is enabled
     bool any_filter_enabled = current_filter_.level_filter_enabled ||
                                current_filter_.tag_filter_enabled ||
@@ -154,75 +147,50 @@ bool LogModel::canFetchMore(const QModelIndex& parent) const {
            && !any_filter_enabled;
 }
 
+bool LogModel::canFetchMore(const QModelIndex& parent) const {
+    if (parent.isValid()) {
+        return false;
+    }
+
+    return checkCanFetchMoreInternal();
+}
+
 void LogModel::fetchMore(const QModelIndex& parent) {
     // Validate parent
     if (parent.isValid()) {
         return;
     }
 
-    // Check if we can fetch more (inline logic to avoid double locking)
-    bool can_fetch = false;
-    {
-        QMutexLocker locker(&mutex_);
-
-        // Check if any filter is enabled
-        bool any_filter_enabled = current_filter_.level_filter_enabled ||
-                                   current_filter_.tag_filter_enabled ||
-                                   current_filter_.regex_filter_enabled;
-
-        // Can fetch more if:
-        // - Not loading
-        // - Have more data in model
-        // - Not using any filter (filter shows all matches at once)
-        can_fetch = !is_loading_
-                    && data_->entryCount() > visible_rows_.size()
-                    && !any_filter_enabled;
-    }
-
-    if (!can_fetch) {
+    // Check if we can fetch more
+    if (!checkCanFetchMoreInternal()) {
         return;
     }
 
-    int current_size = 0;
-    size_t remaining_size_t = 0;
-    int remaining_entries = 0;
-    int fetch_count = 0;
+    // Set loading flag (atomic, no lock needed)
+    is_loading_ = true;
 
-    {
-        QMutexLocker locker(&mutex_);
-        is_loading_ = true;
+    // Fetch next chunk of data
+    int current_size = visible_rows_.size();
+    size_t remaining_size_t = data_->entryCount() - current_size;
+    int remaining_entries = (remaining_size_t > static_cast<size_t>(INT_MAX)) ?
+        INT_MAX : static_cast<int>(remaining_size_t);
 
-        // Fetch next chunk of data
-        current_size = visible_rows_.size();
+    int fetch_count = std::min(BUFFER_SIZE, remaining_entries);
 
-        // Ensure both arguments to std::min have the same type
-        remaining_size_t = data_->entryCount() - current_size;
-        remaining_entries = (remaining_size_t > static_cast<size_t>(INT_MAX)) ?
-            INT_MAX : static_cast<int>(remaining_size_t);
-
-        fetch_count = std::min(BUFFER_SIZE, remaining_entries);
-
-        if (fetch_count <= 0) {
-            is_loading_ = false;
-            return;
-        }
+    if (fetch_count <= 0) {
+        is_loading_ = false;
+        return;
     }
 
-
     beginInsertRows(parent, current_size, current_size + fetch_count - 1);
-    
-    {
-        QMutexLocker locker(&mutex_);
 
-        for (int i = 0; i < fetch_count; ++i) {
-            int data_index = current_size + i;
-            bufferRow(data_index);
-        }
+    for (int i = 0; i < fetch_count; ++i) {
+        int data_index = current_size + i;
+        bufferRow(data_index);
     }
 
     endInsertRows();
-    
-    QMutexLocker locker(&mutex_);
+
     // Check if we've loaded everything
     if (visible_rows_.size() >= data_->entryCount()) {
         is_loading_ = false;
@@ -238,16 +206,16 @@ void LogModel::loadFile(const QString& filePath) {
         expected = false;
     }
 
-    // Clear previous data and setup for loading
-    {
-        QMutexLocker locker(&mutex_);
-        visible_rows_.clear();
-        data_->clear();
-        total_lines_ = 0;
-        cancel_requested_.storeRelaxed(0);
-        current_file_path_ = filePath;
-        is_loading_ = true;
-    }
+    // Clear previous data and setup for loading (main thread only, no lock needed)
+    visible_rows_.clear();
+    data_->clear();
+    total_lines_ = 0;
+    cancel_requested_.storeRelaxed(0);
+    current_file_path_ = filePath;
+    is_loading_ = true;
+
+    // Clear the current filter when loading a new file
+    current_filter_ = LogFilterCriteria();
 
     // Start async loading
     QFuture<void> future = QtConcurrent::run([this, filePath]() {
@@ -303,7 +271,7 @@ void LogModel::loadFileAsync(const QString& filePath) {
 }
 
 void LogModel::cancelLoading() {
-if (!is_loading_ || is_cancelling_.exchange(true)) {
+    if (!is_loading_ || is_cancelling_.exchange(true)) {
         return; // Not loading or already cancelling
     }
 
@@ -314,8 +282,7 @@ if (!is_loading_ || is_cancelling_.exchange(true)) {
         file_load_watcher_->waitForFinished();
     }
 
-    // Clear partial data
-    QMutexLocker locker(&mutex_);
+    // Clear partial data (main thread only, no lock needed)
     data_->clear();
     current_file_path_.clear();
     is_loading_ = false;
@@ -336,15 +303,12 @@ void LogModel::clear() {
         return;  // Don't clear while loading
     }
 
-    // Clear data first
-    {
-        QMutexLocker locker(&mutex_);
-        visible_rows_.clear();
-        data_->clear();
-        is_cancelling_ = false;
-        total_lines_ = 0;
-        cancel_requested_.storeRelaxed(0);
-    }
+    // Clear data (main thread only, no lock needed)
+    visible_rows_.clear();
+    data_->clear();
+    is_cancelling_ = false;
+    total_lines_ = 0;
+    cancel_requested_.storeRelaxed(0);
 
     // Emit signal to reset model asynchronously
     emit resetModelAsync();
@@ -354,10 +318,8 @@ const LogEntry& LogModel::entryAt(int row) const {
     return entryAtInternal(row);
 }
 
-// Internal helper: caller must hold mutex_
+// Internal helper: main thread only
 const LogEntry& LogModel::entryAtInternal(int row) const {
-    QMutexLocker locker(&mutex_);
-
     if (row < 0 || row >= visible_rows_.size()) {
         static LogEntry empty_entry;
         return empty_entry;
@@ -383,19 +345,14 @@ void LogModel::applyFilter(const LogFilterCriteria& filter) {
         return;
     }
 
-    // Save current filter
-    {
-        QMutexLocker locker(&mutex_);
-        current_filter_ = filter;
-    }
+    // Save current filter (main thread only, no lock needed)
+    current_filter_ = filter;
 
     // Apply filter to data (this will emit filterApplied signal)
     data_->applyFilter(filter);
 
     // Buffer visible data first
-    {
-        bufferVisibleData();
-    }
+    bufferVisibleData();
 
     // Emit signal to reset model asynchronously
     emit resetModelAsync();
@@ -413,28 +370,19 @@ void LogModel::clearFilter() {
     empty_filter.regex_filter_enabled = false;
     data_->applyFilter(empty_filter);
 
-    // Save current filter
-    {
-        QMutexLocker locker(&mutex_);
-        current_filter_ = empty_filter;
-    }
+    // Save current filter (main thread only, no lock needed)
+    current_filter_ = empty_filter;
 
     // Buffer visible data first
-    {
-        bufferVisibleData();
-    }
+    bufferVisibleData();
 
     // Emit signal to reset model asynchronously
     emit resetModelAsync();
 }
 
 void LogModel::setColorScheme(const ColorScheme& scheme) {
-    {
-        QMutexLocker locker(&mutex_);
-
-        color_scheme_ = std::make_unique<ColorScheme>(scheme);
-    }
-
+    // Main thread only, no lock needed
+    color_scheme_ = std::make_unique<ColorScheme>(scheme);
 
     // Emit data changed to refresh display
     emit dataChanged(QModelIndex(), QModelIndex());
@@ -469,11 +417,9 @@ void LogModel::bufferRow(int data_index) {
 }
 
 void LogModel::bufferVisibleData() {
-    QMutexLocker locker(&mutex_);
-
     visible_rows_.clear();
 
-    // Check if any filter is enabled
+    // Check if any filter is enabled (main thread only, no lock needed)
     bool any_filter_enabled = current_filter_.level_filter_enabled ||
                            current_filter_.tag_filter_enabled ||
                            current_filter_.regex_filter_enabled;
@@ -503,8 +449,6 @@ void LogModel::bufferVisibleData() {
 }
 
 QString LogModel::formatDisplayRole(const QModelIndex& index) const {
-    QMutexLocker locker(&mutex_);
-
     if (!index.isValid() || index.row() >= visible_rows_.size()) {
         return QString();
     }
@@ -560,15 +504,19 @@ QString LogModel::formatDisplayRole(const QModelIndex& index) const {
 }
 
 QString LogModel::formatTooltipRole(const QModelIndex& index) const {
-    if (!index.isValid()) {
+    if (!index.isValid() || index.row() >= visible_rows_.size()) {
         return QString();
     }
 
-    // Caller (data()) already holds mutex_, use internal version
-    const LogEntry& entry = entryAtInternal(index.row());
+    // Direct access to data_ (no mutex needed - data_ has its own thread safety)
+    const BufferedRow& row = visible_rows_[index.row()];
+    const LogEntry* ptr = data_->entryAt(row.data_index);
+    if (!ptr) {
+        return QString();
+    }
 
     // Return original raw line as tooltip
-    return QString::fromStdString(entry.raw_line);
+    return QString::fromStdString(ptr->raw_line);
 }
 
 QVariant LogModel::formatForegroundRole(const QModelIndex& index) const {
@@ -576,16 +524,15 @@ QVariant LogModel::formatForegroundRole(const QModelIndex& index) const {
         return QVariant();
     }
 
+    // Check boundary before accessing visible_rows_
+    if (index.row() >= visible_rows_.size()) {
+        return QVariant();
+    }
+
     // Apply color scheme based on log level
     QColor color;
-    QString level_lower;
-
-    {
-        QMutexLocker locker(&mutex_);
-
-        const BufferedRow& row = visible_rows_[index.row()];
-        level_lower = row.level.toLower();
-    }
+    const BufferedRow& row = visible_rows_[index.row()];
+    QString level_lower = row.level.toLower();
 
     if (level_lower == "info") {
         color = color_scheme_->info_color;
@@ -603,8 +550,7 @@ QVariant LogModel::formatForegroundRole(const QModelIndex& index) const {
 }
 
 QStringList LogModel::detectedLevels() const {
-    QMutexLocker locker(&mutex_);
-
+    // data_ has its own thread safety, no lock needed
     QStringList levels;
     const auto& detected_levels = data_->getDetectedLevels();
 
@@ -616,8 +562,7 @@ QStringList LogModel::detectedLevels() const {
 }
 
 QStringList LogModel::detectedTags() const {
-    QMutexLocker locker(&mutex_);
-
+    // data_ has its own thread safety, no lock needed
     QStringList tags;
     const auto& detected_tags = data_->getDetectedTags();
 

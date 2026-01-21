@@ -11,10 +11,13 @@
  * with optimizations for large datasets (100k+ rows).
  *
  * Performance optimizations:
- * - Uniform row heights for faster rendering
+ * - Fixed row heights (24px) for dramatically faster rendering
  * - ScrollPerPixel for smooth scrolling
  * - Word wrap disabled for content column
+ * - stretchLastSection for automatic column adjustment (avoids expensive resizeColumnsToContents on resize)
+ * - Sorting disabled (LogModel doesn't support it)
  * - Column width customization
+ * - resizeColumnsToContents only called once after data load
  *
  * @pattern None (View component)
  *
@@ -45,14 +48,6 @@ public:
     void selectAllRows();
     void copySelectedRowsToClipboard();
     int selectedRowCount() const;
-
-signals:
-    /**
-     * @brief Custom context menu requested signal
-     *
-     * @param globalPos Position where context menu was requested
-     */
-    void contextMenuRequested(const QPoint& globalPos);
 
 protected:
     // Override context menu event

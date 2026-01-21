@@ -4,6 +4,7 @@
 #include "StatusView.h"
 #include "ColorSettingsDialog.h"
 #include "models/LogModel.h"
+#include "presenters/MainPresenter.h"
 
 #include <QMessageBox>
 #include <QProgressBar>
@@ -27,6 +28,7 @@ MainView::MainView(QWidget* parent)
     , presenter_(nullptr)
     , is_loading_(false)
     , current_file_path_("")
+    , loading_dialog_(nullptr)
 {
     setupUI();
     setupLayouts();
@@ -35,6 +37,7 @@ MainView::MainView(QWidget* parent)
 MainView::~MainView() {
     // QPointer child components will automatically delete themselves
     // presenter_ is owned by main()
+    // loading_dialog_ is owned by Qt object tree
 }
 
 void MainView::setPresenter(MainPresenter* presenter) {
@@ -115,7 +118,19 @@ QByteArray MainView::getWindowState() const {
 
 void MainView::onFileLoadingStarted() {
     is_loading_ = true;
-    hideLoadingProgress();
+
+    // Show loading dialog
+    if (!loading_dialog_) {
+        loading_dialog_ = new QProgressDialog(this);  // Set parent for Qt object tree management
+        loading_dialog_->setWindowTitle("Loading File");
+        loading_dialog_->setWindowModality(Qt::WindowModal);
+        loading_dialog_->setCancelButton(nullptr);
+        loading_dialog_->setRange(0, 0);  // Indeterminate progress initially
+        loading_dialog_->setAutoClose(false);
+    }
+
+    loading_dialog_->setLabelText("Loading file...");
+    loading_dialog_->show();
 
     // Disable toolbar during loading
     if (toolbar_view_) {
@@ -150,6 +165,11 @@ void MainView::onFileLoadingCompleted(const QString& filePath, int entry_count) 
 
     // Show success message (brief)
     statusBar()->showMessage(message, 3000);
+
+    // Optimize column widths after data is loaded (one-time expensive operation)
+    if (log_table_view_) {
+        log_table_view_->resizeColumnsToContents();
+    }
 }
 
 void MainView::onFileLoadingError(const QString& filePath, const QString& error_message) {
@@ -292,21 +312,18 @@ void MainView::showLoadingProgress(const QString& message, int current, int tota
         status_view_->showProgress(current, total);
     }
 
-    // Also show modal progress dialog for better UX
-    static QProgressDialog* progress_dialog = nullptr;
-    
-    if (!progress_dialog) {
-        progress_dialog = new QProgressDialog(this);
-        progress_dialog->setWindowTitle("Loading File");
-        progress_dialog->setWindowModality(Qt::WindowModal);
-        progress_dialog->setCancelButton(nullptr);
-        progress_dialog->setRange(0, total);
-        progress_dialog->setAutoClose(false);
-    }
+    // Update loading dialog
+    if (loading_dialog_) {
+        loading_dialog_->setLabelText(message);
 
-    progress_dialog->setLabelText(message);
-    progress_dialog->setValue(current);
-    progress_dialog->show();
+        // Set range if not set yet
+        if (loading_dialog_->maximum() == 0 && total > 0) {
+            loading_dialog_->setRange(0, total);
+        }
+
+        loading_dialog_->setValue(current);
+        loading_dialog_->show();
+    }
 }
 
 void MainView::hideLoadingProgress() {
@@ -315,10 +332,9 @@ void MainView::hideLoadingProgress() {
         status_view_->hideProgress();
     }
 
-    // Close progress dialog if visible
-    static QProgressDialog* progress_dialog = nullptr;
-    if (progress_dialog && progress_dialog->isVisible()) {
-        progress_dialog->close();
+    // Close loading dialog if visible
+    if (loading_dialog_ && loading_dialog_->isVisible()) {
+        loading_dialog_->close();
     }
 }
 
@@ -332,11 +348,10 @@ void MainView::closeEvent(QCloseEvent* event) {
 void MainView::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
 
-    // Ensure table view adapts to new size
-    if (log_table_view_) {
-        // Call resizeColumnsToContents to adjust columns when view size changes
-        log_table_view_->resizeColumnsToContents();
-    }
+    // Note: DO NOT call resizeColumnsToContents() here as it's very expensive
+    // The table view will automatically adjust columns due to:
+    // - stretchLastSection is enabled in LogTableView
+    // - Qt's layout system handles column resizing
 }
 
 void MainView::updateFilterOptions(const QStringList& levels, const QStringList& tags) {

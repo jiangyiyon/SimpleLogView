@@ -3,7 +3,6 @@
 
 #include <QAbstractTableModel>
 #include <QVector>
-#include <QMutex>
 #include <QAtomicInt>
 #include <QFutureWatcher>  // Add this include which might be missing
 #include <QColor>
@@ -109,8 +108,8 @@ signals:
     /**
      * @brief Signal to reset model asynchronously
      *
-     * Emitted to avoid calling beginResetModel() while holding mutex_,
-     * preventing potential lock contention with Qt's model callbacks
+     * Emitted to avoid calling beginResetModel() directly from loadFileAsync,
+     * preventing potential issues with Qt's model callbacks
      */
     void resetModelAsync();
 
@@ -141,7 +140,6 @@ private:
     QString current_file_path_;
 
     // Threading
-    mutable QMutex mutex_;
     QFutureWatcher<void>* file_load_watcher_;
     QAtomicInt cancel_requested_;
 
@@ -152,11 +150,14 @@ private:
     QVariant formatForegroundRole(const QModelIndex& index) const;
     void bufferVisibleData();
 
+    // Internal helper: check if we can fetch more
+    bool checkCanFetchMoreInternal() const;
+
     // Async loading helper
     void loadFileAsync(const QString& filePath);
     void cleanupResources();
 
-    // Internal helper: get entry at row (caller must hold mutex_)
+    // Internal helper: get entry at row (main thread only)
     const LogEntry& entryAtInternal(int row) const;
 
     // Buffer size for lazy loading (number of rows to keep in memory)

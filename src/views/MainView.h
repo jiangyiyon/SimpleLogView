@@ -6,14 +6,15 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPointer>
-#include <memory>
-#include "presenters/MainPresenter.h"
+#include <QProgressDialog>
+#include "models/LogFilterCriteria.h"
 
 // Forward declarations
 class ToolbarView;
 class LogTableView;
 class StatusView;
 class LogModel;
+class MainPresenter;
 
 /**
  * @brief Main view window (Composite pattern root)
@@ -142,6 +143,15 @@ private slots:
 protected:
         // Event handlers
         void closeEvent(QCloseEvent* event) override;
+
+        /**
+         * @brief Resize event handler
+         *
+         * @param event Resize event
+         * @note DOES NOT call resizeColumnsToContents for performance reasons.
+         *       Columns are adjusted automatically via stretchLastSection.
+         *       resizeColumnsToContents is only called once after data load.
+         */
         void resizeEvent(QResizeEvent* event) override;
 private:
     // Child components (Composite pattern)
@@ -161,6 +171,9 @@ private:
     // Window state
     bool is_loading_;
     QString current_file_path_;
+
+    // Loading progress dialog (Qt object, use QPointer)
+    QPointer<QProgressDialog> loading_dialog_;
 
     // Helper methods
     void setupUI();
