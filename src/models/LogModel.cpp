@@ -4,6 +4,8 @@
 #include <QColor>
 #include <QStringBuilder>
 #include <QByteArray>
+#include <QPointer>
+#include <QMetaObject>
 #include <algorithm>
 #include <QtConcurrent/QtConcurrent>
 #include <QApplication>
@@ -275,7 +277,7 @@ void LogModel::loadFileAsync(const QString& filePath) {
 
     // Step 3: Check for cancellation
     if (cancel_requested_.loadRelaxed()) {
-        data_->clear();
+       // data_->clear();
         emit fileLoaded(false, filePath, "Loading cancelled");
         return;
     }
@@ -318,19 +320,26 @@ void LogModel::bufferLoadedDataAndNotify(const QString& filePath) {
         }
     }
 
+    // Use QPointer to safely access this in queued lambda
+    QPointer<LogModel> safe_this(this);
+
     // Swap buffers on main thread, reset model, and emit fileLoaded
     // This ensures fileLoaded is emitted after visible_rows_ is updated and model is reset
-    QMetaObject::invokeMethod(this, [this, temp_buffer, filePath]() {
-        visible_rows_.swap(*temp_buffer);
+    QMetaObject::invokeMethod(this, [safe_this, temp_buffer, filePath]() {
+        if (!safe_this) {
+            return;  // Model already destroyed
+        }
+
+        safe_this->visible_rows_.swap(*temp_buffer);
 
         // Reset model to notify view that data has changed
-        beginResetModel();
-        endResetModel();
+        safe_this->beginResetModel();
+        safe_this->endResetModel();
 
         // Notify completion
-        bool success = data_->entryCount() > 0;
+        bool success = safe_this->data_->entryCount() > 0;
         QString error_message = success ? "" : "No valid entries found in file";
-        emit fileLoaded(success, filePath, error_message);
+        emit safe_this->fileLoaded(success, filePath, error_message);
     }, Qt::QueuedConnection);
 }
 
@@ -345,27 +354,34 @@ void LogModel::uninitAsync() {
         return;
     }
 
-    // Start async uninit
-    QFuture<void> future = QtConcurrent::run([this]() {
-        // Set cancel flag
-        cancel_requested_.storeRelaxed(1);
+    // Use QPointer to safely access this in async lambda
+    QPointer<LogModel> safe_this(this);
 
-        // Wait for async tasks to finish in background thread
-        if (file_load_watcher_ && file_load_watcher_->isRunning()) {
-            file_load_watcher_->waitForFinished();
+    // Set cancel flag immediately to signal all async tasks
+    cancel_requested_.storeRelaxed(1);
+
+    // Start async uninit
+    QFuture<void> future = QtConcurrent::run([safe_this]() {
+        if (!safe_this) {
+            return;  // Model already destroyed
         }
 
-        if (buffer_watcher_ && buffer_watcher_->isRunning()) {
-            buffer_watcher_->waitForFinished();
+        // Wait for async tasks to finish in background thread
+        if (safe_this->file_load_watcher_ && safe_this->file_load_watcher_->isRunning()) {
+            safe_this->file_load_watcher_->waitForFinished();
+        }
+
+        if (safe_this->buffer_watcher_ && safe_this->buffer_watcher_->isRunning()) {
+            safe_this->buffer_watcher_->waitForFinished();
         }
 
         // Clear partial data (in background thread)
-        data_->clear();
-        current_file_path_.clear();
-        is_loading_.store(false);
-        is_cancelling_.store(false);
-        is_buffering_.store(false);
-        cancel_requested_.storeRelaxed(0);
+        safe_this->data_->clear();
+        safe_this->current_file_path_.clear();
+        safe_this->is_loading_.store(false);
+        safe_this->is_cancelling_.store(false);
+        safe_this->is_buffering_.store(false);
+        safe_this->cancel_requested_.storeRelaxed(0);
     });
 
     uninit_watcher_->setFuture(future);

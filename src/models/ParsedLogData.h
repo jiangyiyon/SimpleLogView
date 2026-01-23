@@ -53,6 +53,11 @@ public:
     size_t getMalformedLines() const;
     std::uintmax_t getParseTimeMs() const;
 
+    // Metadata setters (for testing purposes only)
+    void setFilePath(const std::string& path);
+    void setFileSize(std::uintmax_t size);
+    void setParseTimeMs(std::uintmax_t time_ms);
+
     // Detected levels/tags getters
     const std::unordered_set<std::string>& getDetectedLevels() const;
     const std::unordered_set<std::string>& getDetectedTags() const;
@@ -66,7 +71,11 @@ public:
     void clear();
     void applyFilter(const LogFilterCriteria& filter);
 
-    // Metadata setters (for testing purposes only)
+signals:
+    void dataChanged();
+    void filterApplied(size_t match_count);
+
+private:
 
 private:
     std::vector<LogEntry> entries_;

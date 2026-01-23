@@ -46,7 +46,7 @@ void ParsedLogData::addEntry(const LogEntry& entry) {
         }
     }
 
-    // No signal emission needed - LogModel handles dataChanged
+    emit dataChanged();
 }
 
 void ParsedLogData::clear() {
@@ -66,7 +66,7 @@ void ParsedLogData::clear() {
         parse_time_ms = 0;
     }
 
-    // No signal emission needed - LogModel handles dataChanged
+    emit dataChanged();
 }
 
 void ParsedLogData::applyFilter(const LogFilterCriteria& filter) {
@@ -89,6 +89,8 @@ void ParsedLogData::applyFilter(const LogFilterCriteria& filter) {
 
         match_count = filtered_indices.size();
     }
+
+    emit filterApplied(match_count);
 }
 
 size_t ParsedLogData::getFilteredCount() const {
@@ -140,4 +142,20 @@ std::uintmax_t ParsedLogData::getParseTimeMs() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return parse_time_ms;
 }
+
+void ParsedLogData::setFilePath(const std::string& path) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    file_path = path;
+}
+
+void ParsedLogData::setFileSize(std::uintmax_t size) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    file_size = size;
+}
+
+void ParsedLogData::setParseTimeMs(std::uintmax_t time_ms) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    parse_time_ms = time_ms;
+}
+
 

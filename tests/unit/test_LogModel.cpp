@@ -27,7 +27,16 @@ protected:
 
     void TearDown() override {
         if (model) {
+            // Connect to uninitCompleted signal to wait for async cleanup
+            QSignalSpy spy(model, &LogModel::uninitCompleted);
+            
+            // Start async cleanup
             model->uninit();
+            
+            // Wait for cleanup to complete (max 5 seconds)
+            spy.wait(15000);
+            
+            // Now it's safe to delete the model
             delete model;
             model = nullptr;
         }
@@ -326,7 +335,8 @@ TEST_F(TestLogModel, DestructorWithoutLoading) {
     // Load and wait for completion
     model->loadFile(file_path);
     spy.wait(5000);
-
+    model->uninit();
+    spy.wait(5000);
     EXPECT_EQ(model->totalEntryCount(), 100);
 
     // Delete model - should complete without issues
