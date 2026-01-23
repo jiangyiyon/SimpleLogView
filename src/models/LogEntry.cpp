@@ -1,6 +1,4 @@
 #include "LogEntry.h"
-#include <algorithm>
-#include <cctype>
 
 LogEntry::LogEntry(
     int ln,
@@ -21,9 +19,7 @@ LogEntry::LogEntry(
     , content(msg)
     , raw_line(raw)
 {
-    // Convert level to lowercase for case-insensitive comparison
-    std::transform(level.begin(), level.end(), level.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+    // Level comparison is case-insensitive, no conversion needed here
 }
 
 bool LogEntry::isValid() const {
@@ -38,10 +34,6 @@ bool LogEntry::isValid() const {
            && process_id >= 0
            && thread_id >= 0
            && !raw_line.empty();
-}
-
-std::string LogEntry::getLevelLower() const {
-    return level; // Already lowercase from constructor
 }
 
 void LogEntry::addHighlight(size_t start, size_t end, const QColor& color) {

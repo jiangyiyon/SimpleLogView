@@ -188,7 +188,7 @@ TEST_F(TestLogEntry, GetLevelLowerReturnsLowercase) {
         "Network", "Test message", "raw"
     );
 
-    std::string level_lower = entry.getLevelLower();
+    std::string level_lower = entry.level;
     EXPECT_EQ(level_lower, "info");
     EXPECT_NE(level_lower, "INFO");
 }

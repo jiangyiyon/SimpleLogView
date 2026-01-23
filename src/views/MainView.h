@@ -8,13 +8,13 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include "models/LogFilterCriteria.h"
+#include "presenters/MainPresenter.h"
 
 // Forward declarations
 class ToolbarView;
 class LogTableView;
 class StatusView;
 class LogModel;
-class MainPresenter;
 
 /**
  * @brief Main view window (Composite pattern root)
@@ -86,22 +86,7 @@ signals:
      */
     void windowClosing();
 
-private slots:
-    /**
-     * @brief Display settings requested slot
-     *
-     * Opens color settings dialog and applies selected scheme
-     */
-    void onDisplaySettingsRequested();
-
-private slots:
-    /**
-     * @brief File loading started slot
-     *
-     * Presenter notifies View of loading state
-     */
-    void onFileLoadingStarted();
-
+public slots:
     /**
      * @brief File loading progress slot
      *
@@ -109,29 +94,6 @@ private slots:
      * @param total_lines Estimated total lines
      */
     void onFileLoadingProgress(int lines_loaded, int total_lines);
-
-    /**
-     * @brief File loading completed slot
-     *
-     * @param filePath Path to loaded file
-     * @param entry_count Number of entries loaded
-     */
-    void onFileLoadingCompleted(const QString& filePath, int entry_count);
-
-    /**
-     * @brief File loading error slot
-     *
-     * @param filePath Path that failed to load
-     * @param error_message Error description
-     */
-    void onFileLoadingError(const QString& filePath, const QString& error_message);
-
-    /**
-     * @brief Filter applied slot
-     *
-     * @param match_count Number of entries matching filter
-     */
-    void onFilterApplied(int match_count);
 
     /**
      * @brief Status update slot
@@ -146,6 +108,22 @@ private slots:
      * @param buffering True if buffering is in progress
      */
     void onBufferingStateChanged(bool buffering);
+
+    /**
+     * @brief Loading state changed slot
+     *
+     * @param state Loading state information
+     *
+     * Replaces onFileLoadingStarted, onFileLoadingCompleted,
+     * onFileLoadingError to handle loading states in unified way
+     */
+    void onLoadingStateChanged(const MainPresenter::LoadingState& state);
+
+private slots:
+    /**
+     * @brief Display settings requested slot
+     */
+    void onDisplaySettingsRequested();
 
 protected:
         // Event handlers
@@ -185,7 +163,6 @@ private:
     // Helper methods
     void setupUI();
     void setupLayouts();
-    void connectPresenterSignals();
     void showLoadingProgress(const QString& message, int current, int total);
     void hideLoadingProgress();
 };

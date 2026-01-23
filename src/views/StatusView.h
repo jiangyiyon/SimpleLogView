@@ -48,14 +48,6 @@ public:
     // Clear status
     void clear();
 
-signals:
-    /**
-     * @brief Status message changed signal
-     *
-     * For testing/monitoring purposes
-     */
-    void statusChanged(const QString& message);
-
 private:
     // UI components
     QLabel* status_label_;

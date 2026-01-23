@@ -74,14 +74,6 @@ public:
     // Matching interface
     bool matches(const LogEntry& entry) const;
 
-    // Get regex matches for highlighting
-    struct RegexMatch {
-        size_t start_pos;
-        size_t end_pos;
-        QString matched_text;
-    };
-    std::vector<RegexMatch> getRegexMatches(const LogEntry& entry) const;
-
     // Operator overloads for composite pattern
     bool operator==(const LogFilterCriteria& other) const;
     bool operator!=(const LogFilterCriteria& other) const;
@@ -90,13 +82,17 @@ public:
     void reset();
 
     // Get regex pattern (compiled)
-    QRegularExpression getCompiledRegex() const;
+    const QRegularExpression& getCompiledRegex() const;
 
 private:
     // Helper methods
     bool matchesLevel(const LogEntry& entry) const;
     bool matchesTag(const LogEntry& entry) const;
     bool matchesRegex(const LogEntry& entry) const;
+
+    // Cached compiled regex (mutable to allow lazy compilation)
+    mutable QRegularExpression cached_regex_;
+    mutable bool regex_valid_ = false;
 };
 
 #endif // LOGFILTERCRITERIA_H

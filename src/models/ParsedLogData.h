@@ -67,39 +67,6 @@ public:
     void applyFilter(const LogFilterCriteria& filter);
 
     // Metadata setters (for testing purposes only)
-    void setFilePath(const std::string& path);
-    void setFileSize(std::uintmax_t size);
-    void setTotalLinesParsed(size_t count);
-    void setValidEntries(size_t count);
-    void setMalformedLines(size_t count);
-    void setParseTimeMs(std::uintmax_t time_ms);
-
-signals:
-    /**
-     * @brief Emitted when entries are added or cleared
-     *
-     * Observer pattern: Notifies observers (Presenter) of data changes
-     */
-    void dataChanged();
-
-    /**
-     * @brief Emitted after filtering
-     *
-     * @param match_count Number of entries matching current filter
-     *
-     * Observer pattern: Notifies observers (Presenter) of filter results
-     */
-    void filterApplied(size_t match_count);
-
-    /**
-     * @brief Emitted after file load
-     *
-     * @param success True if file loaded successfully
-     * @param error Error message if success is false
-     *
-     * Observer pattern: Notifies observers (Presenter) of load completion
-     */
-    void fileLoaded(bool success, const QString& error);
 
 private:
     std::vector<LogEntry> entries_;

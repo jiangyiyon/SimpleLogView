@@ -46,7 +46,7 @@ void ParsedLogData::addEntry(const LogEntry& entry) {
         }
     }
 
-    emit dataChanged();
+    // No signal emission needed - LogModel handles dataChanged
 }
 
 void ParsedLogData::clear() {
@@ -66,7 +66,7 @@ void ParsedLogData::clear() {
         parse_time_ms = 0;
     }
 
-    emit dataChanged();
+    // No signal emission needed - LogModel handles dataChanged
 }
 
 void ParsedLogData::applyFilter(const LogFilterCriteria& filter) {
@@ -78,39 +78,17 @@ void ParsedLogData::applyFilter(const LogFilterCriteria& filter) {
         filtered_indices.clear();
         filtered_indices.reserve(entries_.size());
 
-        // Clear existing highlights
-        for (auto& entry : entries_) {
-            entry.clearHighlights();
-        }
-
         for (size_t i = 0; i < entries_.size(); ++i) {
+            // Clear highlights before matching
+            entries_[i].clearHighlights();
+
             if (filter.matches(entries_[i])) {
                 filtered_indices.push_back(i);
-
-                // Add regex highlights if regex filter is enabled
-                if (filter.regex_filter_enabled) {
-                    QRegularExpression regex = filter.getCompiledRegex();
-                    if (regex.isValid()) {
-                        QString content_text = QString::fromStdString(entries_[i].content);
-
-                        QRegularExpressionMatchIterator it = regex.globalMatch(content_text);
-                        while (it.hasNext()) {
-                            QRegularExpressionMatch match = it.next();
-                            entries_[i].addHighlight(
-                                static_cast<size_t>(match.capturedStart()),
-                                static_cast<size_t>(match.capturedEnd()),
-                                filter.regex_highlight_color
-                            );
-                        }
-                    }
-                }
             }
         }
 
         match_count = filtered_indices.size();
     }
-
-    emit filterApplied(match_count);
 }
 
 size_t ParsedLogData::getFilteredCount() const {
@@ -163,32 +141,3 @@ std::uintmax_t ParsedLogData::getParseTimeMs() const {
     return parse_time_ms;
 }
 
-void ParsedLogData::setFilePath(const std::string& path) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    file_path = path;
-}
-
-void ParsedLogData::setFileSize(std::uintmax_t size) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    file_size = size;
-}
-
-void ParsedLogData::setTotalLinesParsed(size_t count) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    total_lines_parsed = count;
-}
-
-void ParsedLogData::setValidEntries(size_t count) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    valid_entries = count;
-}
-
-void ParsedLogData::setMalformedLines(size_t count) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    malformed_lines = count;
-}
-
-void ParsedLogData::setParseTimeMs(std::uintmax_t time_ms) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    parse_time_ms = time_ms;
-}

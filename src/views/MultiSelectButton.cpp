@@ -16,11 +16,11 @@ MultiSelectButton::~MultiSelectButton() {
 }
 
 /**
- * @brief 设置按钮的最小宽度
- * 
- * 如果内部按钮对象存在，则设置其最小宽度值。
- * 
- * @param width 要设置的最小宽度值（像素）
+ * @brief Set minimum width for the button
+ *
+ * If the internal button object exists, set its minimum width value.
+ *
+ * @param width Minimum width value to set (pixels)
  */
 void MultiSelectButton::setMinimumWidth(int width) {
     if (button_) {

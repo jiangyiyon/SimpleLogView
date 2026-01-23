@@ -8,11 +8,10 @@
 #include <QContextMenuEvent>
 #include <QKeyEvent>
 #include <QDebug>
+#include <QPointer>
 
 LogTableView::LogTableView(QWidget* parent)
     : QTableView(parent)
-    , copy_action_(nullptr)
-    , select_all_action_(nullptr)
 {
     // Performance optimizations
     setWordWrap(false); // Disable word wrap for better performance
@@ -57,8 +56,6 @@ LogTableView::LogTableView(QWidget* parent)
 }
 
 LogTableView::~LogTableView() {
-    delete copy_action_;
-    delete select_all_action_;
 }
 
 void LogTableView::setModel(QAbstractTableModel* model) {
@@ -163,24 +160,33 @@ void LogTableView::contextMenuEvent(QContextMenuEvent* event) {
     // Show context menu at cursor position
     QMenu menu(this);
 
-    // Add copy action
-    QAction* copy_action = new QAction("Copy", this);
-    copy_action->setShortcut(QKeySequence::Copy);
-    connect(copy_action, &QAction::triggered, this, [this]() {
-        copySelectedRowsToClipboard();
-    });
-    menu.addAction(copy_action);
+    // Use QPointer to ensure safe access in lambda if menu is destroyed
+    QPointer<LogTableView> self = this;
 
-    // Add select all action
-    QAction* select_all_action = new QAction("Select All", this);
-    select_all_action->setShortcut(QKeySequence::SelectAll);
-    connect(select_all_action, &QAction::triggered, this, [this]() {
-        selectAllRows();
+    // Add copy action - set menu as parent for automatic cleanup
+    QAction* copy_action = menu.addAction("Copy");
+    copy_action->setShortcut(QKeySequence::Copy);
+    QMetaObject::Connection copy_conn = connect(copy_action, &QAction::triggered, this, [self]() {
+        if (self) {
+            self->copySelectedRowsToClipboard();
+        }
     });
-    menu.addAction(select_all_action);
+
+    // Add select all action - set menu as parent for automatic cleanup
+    QAction* select_all_action = menu.addAction("Select All");
+    select_all_action->setShortcut(QKeySequence::SelectAll);
+    QMetaObject::Connection select_all_conn = connect(select_all_action, &QAction::triggered, this, [self]() {
+        if (self) {
+            self->selectAllRows();
+        }
+    });
 
     // Show menu at global position
     menu.exec(event->globalPos());
+
+    // Explicitly disconnect connections after menu closes
+    disconnect(copy_conn);
+    disconnect(select_all_conn);
 }
 
 void LogTableView::keyPressEvent(QKeyEvent* event) {

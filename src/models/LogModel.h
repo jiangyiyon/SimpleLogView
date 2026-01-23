@@ -64,6 +64,7 @@ public:
 
     // File operations
     void loadFile(const QString& filePath);
+    void uninit();  // Async cleanup before destruction
     void cancelLoading();
     bool isLoading() const;
     bool isCancelling() const;
@@ -122,6 +123,13 @@ signals:
      */
     void bufferingStateChanged(bool buffering);
 
+    /**
+     * @brief Signal emitted when uninit completes
+     *
+     * Called after async cleanup is done, UI can then safely destroy the model
+     */
+    void uninitCompleted();
+
 private:
     // Data
     QPointer<ParsedLogData> data_;
@@ -135,7 +143,7 @@ private:
         QString process_id;
         QString thread_id;
         QString tag;
-        QString content;
+        QString content;  // Original content or highlighted content (HTML) if regex filter enabled
     };
     QVector<BufferedRow> visible_rows_;
 
@@ -146,12 +154,12 @@ private:
     std::atomic_bool is_loading_ = false;
     std::atomic_bool is_cancelling_ = false;
     std::atomic_bool is_buffering_ = false;
-    int total_lines_;
     QString current_file_path_;
 
     // Threading
     QFutureWatcher<void>* file_load_watcher_;
     QFutureWatcher<void>* buffer_watcher_;
+    QFutureWatcher<void>* uninit_watcher_;
     QAtomicInt cancel_requested_;
 
     // Helper methods
@@ -159,21 +167,38 @@ private:
     QString formatDisplayRole(const QModelIndex& index) const;
     QString formatTooltipRole(const QModelIndex& index) const;
     QVariant formatForegroundRole(const QModelIndex& index) const;
-    void bufferVisibleData();
+    QString generateHighlightedContent(const LogEntry& entry) const;
 
     // Internal helper: check if we can fetch more
     bool checkCanFetchMoreInternal() const;
 
     // Async loading helper
     void loadFileAsync(const QString& filePath);
+    void applyFilterAsync(const LogFilterCriteria& filter);
     void bufferVisibleDataAsync();
+    void uninitAsync();
     void cleanupResources();
+
+    // Buffering helper methods (worker thread)
+    void bufferDataInBackground();
+    void bufferFilteredData(QSharedPointer<QVector<BufferedRow>> buffer);
+    void bufferUnfilteredData(QSharedPointer<QVector<BufferedRow>> buffer);
+    BufferedRow createBufferedRow(const LogEntry& entry, int data_index);
+    QString generateHighlightedContentForEntry(const LogEntry& entry) const;
+    QString applyHighlightToString(const QString& text, size_t start, size_t end,
+                                const QString& color) const;
+    bool hasActiveFilter() const;
+    void swapBuffersOnMainThread(QSharedPointer<QVector<BufferedRow>> new_buffer);
 
     // Internal helper: get entry at row (main thread only)
     const LogEntry& entryAtInternal(int row) const;
 
+    // File loading helpers
+    bool parseLogFileContent(QTextStream& in);
+    void bufferLoadedDataAndNotify(const QString& filePath);
+
     // Buffer size for lazy loading (number of rows to keep in memory)
-    static constexpr int BUFFER_SIZE = 500;
+    static constexpr int BUFFER_SIZE = 100;
 };
 
 #endif // LOGMODEL_H

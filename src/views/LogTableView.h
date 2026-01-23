@@ -63,10 +63,6 @@ private:
     void copySelectedRows();
     QString getSelectedRowsAsText() const;
     int getRowIndex(const QModelIndex& index);
-
-    // Context menu actions
-    QAction* copy_action_;
-    QAction* select_all_action_;
 };
 
 #endif // LOGTABLEVIEW_H

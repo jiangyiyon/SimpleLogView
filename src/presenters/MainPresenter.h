@@ -42,6 +42,9 @@ public:
     // Set view (Mediator pattern: Presenter mediates Model-View)
     void setView(MainView* view);
 
+    // Initialize with view (unified initialization interface)
+    void initialize(MainView* view);
+
     // Get model
     LogModel* model() const;
 
@@ -65,41 +68,29 @@ public:
     QStringList detectedLevels() const;
     QStringList detectedTags() const;
 
+    /**
+     * @brief Loading state information for unified loading signal
+     */
+    struct LoadingState {
+        bool started{false};
+        bool completed{false};
+        bool cancelled{false};
+        bool error{false};
+        QString filePath;
+        int entryCount{0};
+        QString statusMessage;
+    };
+
 signals:
     /**
-     * @brief File loading started signal
-     */
-    void fileLoadingStarted();
-
-    /**
-     * @brief File loading completed signal
+     * @brief Unified loading state changed signal
      *
-     * @param filePath Path to loaded file
-     * @param entry_count Number of entries loaded
-     */
-    void fileLoadingCompleted(const QString& filePath, int entry_count);
-
-    /**
-     * @brief File loading error signal
+     * @param state Loading state information
      *
-     * @param filePath Path that failed to load
-     * @param error_message Error description
+     * Replaces fileLoadingStarted, fileLoadingCompleted,
+     * fileLoadingCancelled, fileLoadingError to reduce signal emissions
      */
-    void fileLoadingError(const QString& filePath, const QString& error_message);
-
-    /**
-     * @brief File loading cancelled signal
-     *
-     * @param filePath Path that was cancelled
-     */
-    void fileLoadingCancelled(const QString& filePath);
-
-    /**
-     * @brief Filter applied signal
-     *
-     * @param match_count Number of entries matching filter
-     */
-    void filterApplied(int match_count);
+    void loadingStateChanged(const LoadingState& state);
 
     /**
      * @brief Status update signal
@@ -132,8 +123,9 @@ private:
     QPointer<LogModel> model_;
     QPointer<MainView> view_;
 
-    // Settings
-    SettingsManager* settings_manager_;
+    // Connection state tracking
+    bool model_connected_{false};
+    bool view_connected_{false};
 
     // Current filter
     LogFilterCriteria current_filter_;

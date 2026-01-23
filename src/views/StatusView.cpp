@@ -19,9 +19,6 @@ void StatusView::setMessage(const QString& message) {
     }
 
     status_label_->setText(message);
-
-    // Emit signal for testing/monitoring
-    emit statusChanged(message);
 }
 
 void StatusView::showProgress() {

@@ -96,9 +96,6 @@ struct LogEntry {
     // Validation
     bool isValid() const;
 
-    // Get level in lowercase for case-insensitive comparison
-    std::string getLevelLower() const;
-
     // Add highlight match
     void addHighlight(size_t start, size_t end, const QColor& color);
 

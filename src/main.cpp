@@ -42,21 +42,20 @@ int main(int argc, char* argv[]) {
 
     // Create MVP components
     // Model is created within MainPresenter
-    // Use shared_ptr for presenter, weak_ptr for view's reference
+    // Use shared_ptr for presenter, unique_ptr for view
     std::shared_ptr<MainPresenter> presenter = std::make_shared<MainPresenter>();
     std::unique_ptr<MainView> view = std::make_unique<MainView>();
 
-    // Set model in presenter (already created in MainPresenter constructor)
-    // Connect view to presenter (Mediator pattern: Presenter mediates Model-View)
-    view->setPresenter(presenter.get());
+    // Initialize presenter with view (unified initialization interface)
+    // This establishes all bidirectional connections in one place
+    presenter->initialize(view.get());
 
-    // Load saved settings
-    presenter->loadSettings();
-
-    // Update detected levels and tags in toolbar (encapsulated interface)
+    // Get detected levels and tags from presenter
+    // These will be empty if no file has been loaded yet
     QStringList levels = presenter->detectedLevels();
     QStringList tags = presenter->detectedTags();
 
+    // Provide default filter options if none detected
     if (levels.isEmpty()) {
         levels = QStringList() << "INFO" << "DEBUG" << "WARNING" << "ERROR";
     }
@@ -65,6 +64,7 @@ int main(int argc, char* argv[]) {
         tags = QStringList() << "Network" << "Database" << "Cache" << "UI";
     }
 
+    // Update view with filter options
     view->updateFilterOptions(levels, tags);
     view->setLogModel(presenter->model());
 

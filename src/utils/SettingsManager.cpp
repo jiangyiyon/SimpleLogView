@@ -2,20 +2,15 @@
 #include "ColorScheme.h"
 #include "WindowSettings.h"
 
-SettingsManager* SettingsManager::instance_ = nullptr;
-
 SettingsManager::SettingsManager(QObject* parent)
     : settings_("SimpleLogView", "SimpleLogView")
 {
     settings_.setParent(parent);
 }
 
-SettingsManager& SettingsManager::instance() {
-    if (!instance_) {
-        static SettingsManager instance;
-        instance_ = &instance;
-    }
-    return *instance_;
+SettingsManager* SettingsManager::instance() {
+    static SettingsManager instance;
+    return &instance;
 }
 
 void SettingsManager::saveWindowGeometry(QWidget* widget, const QString& name) {

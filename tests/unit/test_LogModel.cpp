@@ -27,6 +27,7 @@ protected:
 
     void TearDown() override {
         if (model) {
+            model->uninit();
             delete model;
             model = nullptr;
         }

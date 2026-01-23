@@ -35,7 +35,7 @@ public:
     ~SettingsManager() = default;
 
     // Singleton access
-    static SettingsManager& instance();
+    static SettingsManager* instance();
 
     // Window settings
     void saveWindowGeometry(QWidget* widget, const QString& name = "MainWindow");
@@ -72,9 +72,6 @@ public:
 
 private:
     QSettings settings_;
-
-    // Singleton instance
-    static SettingsManager* instance_;
 };
 
 #endif // SETTINGSMANAGER_H

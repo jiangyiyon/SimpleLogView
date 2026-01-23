@@ -1,7 +1,12 @@
 #include "LogFilterCriteria.h"
 #include "LogEntry.h"
-#include <algorithm>
-#include <cctype>
+
+// Cross-platform case-insensitive string comparison
+#ifdef _WIN32
+#define STRCASECMP _stricmp
+#else
+#define STRCASECMP strcasecmp
+#endif
 
 LogFilterCriteria::LogFilterCriteria()
     : level_filter_enabled(false)
@@ -19,7 +24,7 @@ bool LogFilterCriteria::isValid() const {
     // - All selected_levels must be lowercase
 
     if (regex_filter_enabled) {
-        QRegularExpression regex(regex_pattern);
+        const QRegularExpression& regex = getCompiledRegex();
         if (!regex.isValid()) {
             return false;
         }
@@ -30,7 +35,7 @@ bool LogFilterCriteria::isValid() const {
 
 QString LogFilterCriteria::validationError() const {
     if (regex_filter_enabled) {
-        QRegularExpression regex(regex_pattern);
+        const QRegularExpression& regex = getCompiledRegex();
         if (!regex.isValid()) {
             return QString("Invalid regular expression: %1").arg(regex.errorString());
         }
@@ -83,17 +88,28 @@ void LogFilterCriteria::reset() {
     regex_case_sensitive = false;
     regex_highlight_color = QColor(255, 255, 0); // Yellow default
     logic = CombinationLogic::AND;
+
+    // Reset regex cache
+    regex_valid_ = false;
+    cached_regex_ = QRegularExpression();
 }
 
-QRegularExpression LogFilterCriteria::getCompiledRegex() const {
+const QRegularExpression& LogFilterCriteria::getCompiledRegex() const {
+    // Return cached regex if valid and pattern hasn't changed
+    if (regex_valid_ && cached_regex_.pattern() == regex_pattern) {
+        return cached_regex_;
+    }
+
+    // Compile new regex and cache it
     QRegularExpression::PatternOptions options = QRegularExpression::NoPatternOption;
 
     if (!regex_case_sensitive) {
         options |= QRegularExpression::CaseInsensitiveOption;
     }
 
-    QRegularExpression regex(regex_pattern, options);
-    return regex;
+    cached_regex_ = QRegularExpression(regex_pattern, options);
+    regex_valid_ = cached_regex_.isValid();
+    return cached_regex_;
 }
 
 bool LogFilterCriteria::matchesLevel(const LogEntry& entry) const {
@@ -101,17 +117,9 @@ bool LogFilterCriteria::matchesLevel(const LogEntry& entry) const {
         return true; // No level filter
     }
 
-    std::string entry_level_lower = entry.getLevelLower();
-
-    // Check if entry level is in selected levels
-    // selected_levels may be uppercase (from ToolbarView), so convert both to lowercase for comparison
+    // Check if entry level is in selected levels using case-insensitive comparison
     for (const auto& level : selected_levels) {
-        std::string selected_level_lower = level;
-        std::transform(selected_level_lower.begin(), selected_level_lower.end(),
-                     selected_level_lower.begin(),
-                     ::tolower);
-
-        if (entry_level_lower == selected_level_lower) {
+        if (STRCASECMP(entry.level.c_str(), level.c_str()) == 0) {
             return true;
         }
     }
@@ -139,42 +147,13 @@ bool LogFilterCriteria::matchesRegex(const LogEntry& entry) const {
         return true; // No regex filter
     }
 
-    QRegularExpression regex = getCompiledRegex();
-    if (!regex.isValid()) {
+    if (!getCompiledRegex().isValid()) {
         return false;
     }
 
     // Search in both tag and content
     QString search_text = QString::fromStdString(entry.tag + " " + entry.content);
-    QRegularExpressionMatch match = regex.match(search_text);
+    QRegularExpressionMatch match = getCompiledRegex().match(search_text);
 
     return match.hasMatch();
-}
-
-std::vector<LogFilterCriteria::RegexMatch> LogFilterCriteria::getRegexMatches(const LogEntry& entry) const {
-    std::vector<RegexMatch> matches;
-
-    if (!regex_filter_enabled || regex_pattern.isEmpty()) {
-        return matches;
-    }
-
-    QRegularExpression regex = getCompiledRegex();
-    if (!regex.isValid()) {
-        return matches;
-    }
-
-    // Search in both tag and content
-    QString search_text = QString::fromStdString(entry.tag + " " + entry.content);
-
-    QRegularExpressionMatchIterator it = regex.globalMatch(search_text);
-    while (it.hasNext()) {
-        QRegularExpressionMatch match = it.next();
-        RegexMatch regex_match;
-        regex_match.start_pos = static_cast<size_t>(match.capturedStart());
-        regex_match.end_pos = static_cast<size_t>(match.capturedEnd());
-        regex_match.matched_text = match.captured();
-        matches.push_back(regex_match);
-    }
-
-    return matches;
 }

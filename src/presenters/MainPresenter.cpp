@@ -8,7 +8,6 @@ MainPresenter::MainPresenter(QObject* parent)
     : QObject(parent)
     , model_(new LogModel(this))
     , view_(nullptr)
-    , settings_manager_(&SettingsManager::instance())
     , current_file_path_("")
 {
 }
@@ -26,25 +25,54 @@ MainPresenter::~MainPresenter() {
 }
 
 void MainPresenter::setView(MainView* view) {
+    if (!view) {
+        qWarning() << "Attempted to set null view in MainPresenter";
+        return;
+    }
+
     if (view_) {
         disconnectViewSignals();
     }
 
     view_ = view;
 
-    if (view_) {
-        // Connect Model signals to Presenter slots
-        connectModelSignals();
+    // Connect Model signals to Presenter slots (if not already connected)
+    connectModelSignals();
 
-        // Connect View signals to Presenter slots
-        connectViewSignals();
+    // Connect View signals to Presenter slots
+    connectViewSignals();
 
-        // Load saved settings
-        loadSettings();
+    // Load saved settings
+    loadSettings();
 
-        // Update view with initial data
-        updateViewWithNewData();
+    // Update view with initial data
+    updateViewWithNewData();
+}
+
+void MainPresenter::initialize(MainView* view) {
+    if (!view) {
+        qWarning() << "Attempted to initialize with null view in MainPresenter";
+        return;
     }
+
+    if (view_) {
+        disconnectViewSignals();
+    }
+
+    view_ = view;
+
+    // Set presenter reference in view (without establishing connections)
+    view->setPresenter(this);
+
+    // Connect all signals here (unified initialization)
+    connectModelSignals();
+    connectViewSignals();
+
+    // Load saved settings
+    loadSettings();
+
+    // Update view with initial data
+    updateViewWithNewData();
 }
 
 LogModel* MainPresenter::model() const {
@@ -64,14 +92,15 @@ void MainPresenter::openFile(const QString& filePath) {
 
     current_file_path_ = filePath;
 
-    // Emit loading started signal
-    emit fileLoadingStarted();
+    // Emit unified loading state signal
+    LoadingState state;
+    state.started = true;
+    state.filePath = filePath;
+    state.statusMessage = QString("Loading file: %1").arg(filePath);
+    emit loadingStateChanged(state);
 
     // Load file through model (async with lazy loading)
     model_->loadFile(filePath);
-
-    // Update status bar
-    emit statusUpdate(QString("Loading file: %1").arg(filePath));
 }
 
 void MainPresenter::cancelFileLoading() {
@@ -81,16 +110,18 @@ void MainPresenter::cancelFileLoading() {
     }
 
     if (model_->isCancelling()) {
-        emit statusUpdate("Already cancelling...");
         return;
     }
 
     // Cancel loading through model
     model_->cancelLoading();
 
-    // Emit cancelled signal
-    emit fileLoadingCancelled(current_file_path_);
-    emit statusUpdate("File loading cancelled");
+    // Emit unified loading state signal
+    LoadingState state;
+    state.cancelled = true;
+    state.filePath = current_file_path_;
+    state.statusMessage = "File loading cancelled";
+    emit loadingStateChanged(state);
 }
 
 void MainPresenter::applyFilter(const LogFilterCriteria& filter) {
@@ -101,9 +132,6 @@ void MainPresenter::applyFilter(const LogFilterCriteria& filter) {
 
     // Get match count - use rowCount which returns filtered count when filter is active
     int match_count = model_->rowCount();
-
-    // Emit filter applied signal
-    emit filterApplied(match_count);
 
     // Update status bar
     if (match_count == 0) {
@@ -134,17 +162,17 @@ void MainPresenter::saveSettings() {
     }
 
     // Save window geometry and state using individual methods
-    settings_manager_->saveWindowGeometry(view_, "MainWindow");
-    settings_manager_->saveWindowState(view_, "MainWindow");
+    SettingsManager::instance()->saveWindowGeometry(view_, "MainWindow");
+    SettingsManager::instance()->saveWindowState(view_, "MainWindow");
 
     // Save color scheme
     if (model_ && model_->colorScheme()) {
-        settings_manager_->saveColorScheme(*model_->colorScheme());
+        SettingsManager::instance()->saveColorScheme(*model_->colorScheme());
     }
 
     // Save last opened file
     if (!current_file_path_.isEmpty()) {
-        settings_manager_->saveLastOpenedFile(current_file_path_);
+        SettingsManager::instance()->saveLastOpenedFile(current_file_path_);
     }
 
     emit statusUpdate("Settings saved");
@@ -153,16 +181,16 @@ void MainPresenter::saveSettings() {
 void MainPresenter::loadSettings() {
     // Restore window geometry and state
     if (view_) {
-        settings_manager_->restoreWindowGeometry(view_, "MainWindow");
-        settings_manager_->restoreWindowState(view_, "MainWindow");
+        SettingsManager::instance()->restoreWindowGeometry(view_, "MainWindow");
+        SettingsManager::instance()->restoreWindowState(view_, "MainWindow");
     }
 
     // Load color scheme
-    ColorScheme scheme = settings_manager_->loadColorScheme();
+    ColorScheme scheme = SettingsManager::instance()->loadColorScheme();
     model_->setColorScheme(scheme);
 
     // Load last opened file
-    QString last_file = settings_manager_->loadLastOpenedFile();
+    QString last_file = SettingsManager::instance()->loadLastOpenedFile();
 
     if (!last_file.isEmpty()) {
         emit statusUpdate(QString("Last file: %1").arg(last_file));
@@ -178,7 +206,7 @@ void MainPresenter::resetToDefaults() {
     default_scheme.resetToDefaults();
     model_->setColorScheme(default_scheme);
 
-    settings_manager_->resetToDefaults();
+    SettingsManager::instance()->resetToDefaults();
 
     emit statusUpdate("Reset to defaults");
 }
@@ -220,22 +248,41 @@ void MainPresenter::connectModelSignals() {
         return;
     }
 
-    // Connect model signals (Observer pattern)
-    connect(model_.data(), &LogModel::fileLoaded,
-            this, &MainPresenter::onModelFileLoaded, Qt::QueuedConnection);
+    // Prevent duplicate connections
+    if (model_connected_) {
+        qDebug() << "Model signals already connected, skipping";
+        return;
+    }
 
-    // Connect buffering state changed signal
-    connect(model_.data(), &LogModel::bufferingStateChanged,
+    // Connect model signals (Observer pattern)
+    // Use QueuedConnection for cross-thread safety
+    QMetaObject::Connection conn1 = connect(model_.data(), &LogModel::fileLoaded,
+            this, &MainPresenter::onModelFileLoaded, Qt::QueuedConnection);
+    if (!conn1) {
+        qCritical() << "Failed to connect LogModel::fileLoaded signal";
+    }
+
+    // Connect buffering state changed signal (cross-thread)
+    QMetaObject::Connection conn2 = connect(model_.data(), &LogModel::bufferingStateChanged,
             this, &MainPresenter::onModelBufferingStateChanged, Qt::QueuedConnection);
+    if (!conn2) {
+        qCritical() << "Failed to connect LogModel::bufferingStateChanged signal";
+    }
 
     // Use QueuedConnection to avoid recursive locking
     // setColorScheme() holds mutex_ and emits dataChanged
     // onModelDataChanged() calls detectedLevels() which also tries to acquire mutex_
     // QueuedConnection ensures the signal is processed in the next event loop,
     // after setColorScheme() has released the mutex
-    connect(model_.data(), &LogModel::dataChanged,
+    QMetaObject::Connection conn3 = connect(model_.data(), &LogModel::dataChanged,
             this, &MainPresenter::onModelDataChanged,
             Qt::QueuedConnection);
+    if (!conn3) {
+        qCritical() << "Failed to connect LogModel::dataChanged signal";
+    }
+
+    model_connected_ = true;
+    qDebug() << "Model signals connected to presenter";
 }
 
 void MainPresenter::connectViewSignals() {
@@ -243,19 +290,57 @@ void MainPresenter::connectViewSignals() {
         return;
     }
 
-    // Connect view signals to presenter slots
-    connect(view_, &MainView::openFileRequested,
+    // Prevent duplicate connections
+    if (view_connected_) {
+        qDebug() << "View signals already connected, skipping";
+        return;
+    }
+
+    // Connect presenter signals to view slots (same thread, AutoConnection)
+    QMetaObject::Connection conn1 = connect(this, &MainPresenter::loadingStateChanged,
+            view_, &MainView::onLoadingStateChanged);
+    if (!conn1) {
+        qCritical() << "Failed to connect MainPresenter::loadingStateChanged signal";
+    }
+
+    QMetaObject::Connection conn2 = connect(this, &MainPresenter::statusUpdate,
+            view_, &MainView::onStatusUpdate);
+    if (!conn2) {
+        qCritical() << "Failed to connect MainPresenter::statusUpdate signal";
+    }
+
+    QMetaObject::Connection conn3 = connect(this, &MainPresenter::bufferingStateChanged,
+            view_, &MainView::onBufferingStateChanged);
+    if (!conn3) {
+        qCritical() << "Failed to connect MainPresenter::bufferingStateChanged signal";
+    }
+
+    // Connect view signals to presenter slots (same thread, AutoConnection)
+    QMetaObject::Connection conn4 = connect(view_, &MainView::openFileRequested,
             this, &MainPresenter::onViewOpenFileRequested);
+    if (!conn4) {
+        qCritical() << "Failed to connect MainView::openFileRequested signal";
+    }
 
-    connect(view_, &MainView::filterRequested,
+    QMetaObject::Connection conn5 = connect(view_, &MainView::filterRequested,
             this, &MainPresenter::onViewFilterRequested);
+    if (!conn5) {
+        qCritical() << "Failed to connect MainView::filterRequested signal";
+    }
 
-    connect(view_, &MainView::resetFilterRequested,
+    QMetaObject::Connection conn6 = connect(view_, &MainView::resetFilterRequested,
             this, &MainPresenter::onViewResetFilterRequested);
+    if (!conn6) {
+        qCritical() << "Failed to connect MainView::resetFilterRequested signal";
+    }
 
-    connect(view_, &MainView::windowClosing,
+    QMetaObject::Connection conn7 = connect(view_, &MainView::windowClosing,
             this, &MainPresenter::onViewWindowClosing);
+    if (!conn7) {
+        qCritical() << "Failed to connect MainView::windowClosing signal";
+    }
 
+    view_connected_ = true;
     qDebug() << "View signals connected to presenter";
 }
 
@@ -264,14 +349,26 @@ void MainPresenter::disconnectModelSignals() {
         return;
     }
 
-    disconnect(model_.data(), &LogModel::fileLoaded,
+    // Only disconnect if currently connected
+    if (!model_connected_) {
+        return;
+    }
+
+    bool success = disconnect(model_.data(), &LogModel::fileLoaded,
             this, &MainPresenter::onModelFileLoaded);
 
-    disconnect(model_.data(), &LogModel::bufferingStateChanged,
+    success &= disconnect(model_.data(), &LogModel::bufferingStateChanged,
             this, &MainPresenter::onModelBufferingStateChanged);
 
-    disconnect(model_.data(), &LogModel::dataChanged,
+    success &= disconnect(model_.data(), &LogModel::dataChanged,
             this, &MainPresenter::onModelDataChanged);
+
+    if (!success) {
+        qWarning() << "Some model signal disconnections failed";
+    }
+
+    model_connected_ = false;
+    qDebug() << "Model signals disconnected from presenter";
 }
 
 void MainPresenter::disconnectViewSignals() {
@@ -279,17 +376,38 @@ void MainPresenter::disconnectViewSignals() {
         return;
     }
 
-    disconnect(view_, &MainView::openFileRequested,
+    // Only disconnect if currently connected
+    if (!view_connected_) {
+        return;
+    }
+
+    bool success = disconnect(this, &MainPresenter::loadingStateChanged,
+            view_, &MainView::onLoadingStateChanged);
+
+    success &= disconnect(this, &MainPresenter::statusUpdate,
+            view_, &MainView::onStatusUpdate);
+
+    success &= disconnect(this, &MainPresenter::bufferingStateChanged,
+            view_, &MainView::onBufferingStateChanged);
+
+    success &= disconnect(view_, &MainView::openFileRequested,
             this, &MainPresenter::onViewOpenFileRequested);
 
-    disconnect(view_, &MainView::filterRequested,
+    success &= disconnect(view_, &MainView::filterRequested,
             this, &MainPresenter::onViewFilterRequested);
 
-    disconnect(view_, &MainView::resetFilterRequested,
+    success &= disconnect(view_, &MainView::resetFilterRequested,
             this, &MainPresenter::onViewResetFilterRequested);
 
-    disconnect(view_, &MainView::windowClosing,
+    success &= disconnect(view_, &MainView::windowClosing,
             this, &MainPresenter::onViewWindowClosing);
+
+    if (!success) {
+        qWarning() << "Some view signal disconnections failed";
+    }
+
+    view_connected_ = false;
+    qDebug() << "View signals disconnected from presenter";
 }
 
 void MainPresenter::onModelFileLoaded(bool success, const QString& filePath, const QString& error_message) {
@@ -297,26 +415,35 @@ void MainPresenter::onModelFileLoaded(bool success, const QString& filePath, con
         // Get entry count
         int entry_count = model_->totalEntryCount();
 
-        // Emit file loading completed signal first (this will enable toolbar)
-        emit fileLoadingCompleted(filePath, entry_count);
+        // Emit unified loading state signal
+        LoadingState state;
+        state.completed = true;
+        state.filePath = filePath;
+        state.entryCount = entry_count;
+        state.statusMessage = QString("Loaded %1 entries from %2")
+                                 .arg(entry_count)
+                                 .arg(QFileInfo(filePath).fileName());
+        emit loadingStateChanged(state);
 
-        // Then update view with new data (including filter options)
+        // Update view with new data (including filter options)
         // This ensures toolbar is enabled before we update the combo boxes
         updateViewWithNewData();
-
-        emit statusUpdate(QString("Loaded %1 entries from %2")
-                      .arg(entry_count)
-                      .arg(QFileInfo(filePath).fileName()));
     } else {
         // Check if error message indicates cancellation
         if (error_message.contains("cancelled", Qt::CaseInsensitive)) {
             // File was cancelled by user
-            emit fileLoadingCancelled(filePath);
-            emit statusUpdate("File loading cancelled");
+            LoadingState state;
+            state.cancelled = true;
+            state.filePath = filePath;
+            state.statusMessage = "File loading cancelled";
+            emit loadingStateChanged(state);
         } else {
             // Real error occurred
-            emit fileLoadingError(filePath, error_message);
-            emit statusUpdate(QString("Error loading file: %1").arg(error_message));
+            LoadingState state;
+            state.error = true;
+            state.filePath = filePath;
+            state.statusMessage = QString("Error loading file: %1").arg(error_message);
+            emit loadingStateChanged(state);
 
             // Show error dialog
             QMessageBox::warning(nullptr, "File Loading Error",
@@ -344,6 +471,11 @@ void MainPresenter::onModelBufferingStateChanged(bool buffering) {
 }
 
 void MainPresenter::onViewOpenFileRequested() {
+    if (!view_) {
+        qWarning() << "View is null in onViewOpenFileRequested";
+        return;
+    }
+
     qDebug() << "onViewOpenFileRequested called";
 
     // Open file dialog
