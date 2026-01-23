@@ -26,71 +26,55 @@ const LogEntry* ParsedLogData::entryAt(size_t index) const {
 }
 
 void ParsedLogData::addEntry(const LogEntry& entry) {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(mutex_);
 
-        if (!entry.isValid()) {
-            ++malformed_lines;
-            return;
-        }
-
-        entries_.push_back(entry);
-        ++valid_entries;
-        ++total_lines_parsed;
-
-        // Update detected levels/tags (set automatically ensures uniqueness)
-        detected_levels.insert(entry.level);
-
-        if (!entry.tag.empty()) {
-            detected_tags.insert(entry.tag);
-        }
+    if (!entry.isValid()) {
+        ++malformed_lines;
+        return;
     }
 
-    emit dataChanged();
+    entries_.push_back(entry);
+    ++valid_entries;
+    ++total_lines_parsed;
+
+    // Update detected levels/tags (set automatically ensures uniqueness)
+    detected_levels.insert(entry.level);
+
+    if (!entry.tag.empty()) {
+        detected_tags.insert(entry.tag);
+    }
 }
 
 void ParsedLogData::clear() {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(mutex_);
 
-        entries_.clear();
-        filtered_indices.clear();
-        detected_levels.clear();
-        detected_tags.clear();
+    entries_.clear();
+    filtered_indices.clear();
+    detected_levels.clear();
+    detected_tags.clear();
 
-        file_path.clear();
-        file_size = 0;
-        total_lines_parsed = 0;
-        valid_entries = 0;
-        malformed_lines = 0;
-        parse_time_ms = 0;
-    }
-
-    emit dataChanged();
+    file_path.clear();
+    file_size = 0;
+    total_lines_parsed = 0;
+    valid_entries = 0;
+    malformed_lines = 0;
+    parse_time_ms = 0;
 }
 
 void ParsedLogData::applyFilter(const LogFilterCriteria& filter) {
-    size_t match_count = 0;
+    std::lock_guard<std::mutex> lock(mutex_);
 
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
+    filtered_indices.clear();
+    filtered_indices.reserve(entries_.size());
 
-        filtered_indices.clear();
-        filtered_indices.reserve(entries_.size());
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        // Clear highlights before matching
+        entries_[i].clearHighlights();
 
-        for (size_t i = 0; i < entries_.size(); ++i) {
-            // Clear highlights before matching
-            entries_[i].clearHighlights();
-
-            if (filter.matches(entries_[i])) {
-                filtered_indices.push_back(i);
-            }
+        if (filter.matches(entries_[i])) {
+            filtered_indices.push_back(i);
         }
-
-        match_count = filtered_indices.size();
     }
-
-    emit filterApplied(match_count);
 }
 
 size_t ParsedLogData::getFilteredCount() const {

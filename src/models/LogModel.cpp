@@ -3,19 +3,14 @@
 #include <QTextStream>
 #include <QColor>
 #include <QStringBuilder>
-#include <QByteArray>
-#include <QPointer>
-#include <QMetaObject>
 #include <algorithm>
 #include <QtConcurrent/QtConcurrent>
 #include <QApplication>
 #include "../utils/LogParser.h"
-#include "LogFilterCriteria.h"
+ #include "LogFilterCriteria.h"
 
 #undef min
 #undef max
-
-using namespace Qt::StringLiterals;
 
 LogModel::LogModel(QObject* parent)
     : QAbstractTableModel(parent)
@@ -32,15 +27,15 @@ LogModel::LogModel(QObject* parent)
     connect(file_load_watcher_, &QFutureWatcher<void>::finished,
             this, [this]() {
                 // Loading completed or cancelled
-                is_loading_.store(false);
-                is_cancelling_.store(false);
+                is_loading_ = false;
+                is_cancelling_ = false;
             }, Qt::AutoConnection);
 
     // Connect async buffer watcher (use AutoConnection for thread-safety)
     connect(buffer_watcher_, &QFutureWatcher<void>::finished,
             this, [this]() {
                 // Buffering completed
-                is_buffering_.store(false);
+                is_buffering_ = false;
                 emit bufferingStateChanged(false);
 
                 // Emit signal to reset model asynchronously
@@ -53,6 +48,13 @@ LogModel::LogModel(QObject* parent)
                 // Uninit completed, notify UI that model can be safely destroyed
                 emit uninitCompleted();
             }, Qt::QueuedConnection);
+
+    // Connect filterApplied signal to trigger buffering after filter completes
+    connect(data_, &ParsedLogData::filterApplied, this, [this](size_t match_count) {
+        Q_UNUSED(match_count);
+        // Start buffering visible data after filter completes
+        bufferVisibleDataAsync();
+    }, Qt::QueuedConnection);
 
     // Connect updateVisibleData signal to handle on main thread
     connect(this, &LogModel::updateVisibleData, this, [this]() {
@@ -174,8 +176,8 @@ bool LogModel::checkCanFetchMoreInternal() const {
     // - Not buffering
     // - Have more data in model
     // - Not using any filter (filter shows all matches at once)
-    return !is_loading_.load()
-           && !is_buffering_.load()
+    return !is_loading_
+           && !is_buffering_
            && data_->entryCount() > visible_rows_.size()
            && !any_filter_enabled;
 }
@@ -200,7 +202,7 @@ void LogModel::fetchMore(const QModelIndex& parent) {
     }
 
     // Set loading flag (atomic, no lock needed)
-    is_loading_.store(true);
+    is_loading_ = true;
 
     // Fetch next chunk of data
     int current_size = visible_rows_.size();
@@ -211,7 +213,7 @@ void LogModel::fetchMore(const QModelIndex& parent) {
     int fetch_count = std::min(BUFFER_SIZE, remaining_entries);
 
     if (fetch_count <= 0) {
-        is_loading_.store(false);
+        is_loading_ = false;
         return;
     }
 
@@ -226,7 +228,7 @@ void LogModel::fetchMore(const QModelIndex& parent) {
 
     // Check if we've loaded everything
     if (visible_rows_.size() >= data_->entryCount()) {
-        is_loading_.store(false);
+        is_loading_ = false;
     }
 }
 
@@ -244,7 +246,7 @@ void LogModel::loadFile(const QString& filePath) {
     data_->clear();
     cancel_requested_.storeRelaxed(0);
     current_file_path_ = filePath;
-    is_loading_.store(true);
+    is_loading_ = true;
 
     // Clear current filter when loading a new file
     current_filter_ = LogFilterCriteria();
@@ -258,89 +260,48 @@ void LogModel::loadFile(const QString& filePath) {
 }
 
 void LogModel::loadFileAsync(const QString& filePath) {
-    // Step 1: Open file
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         emit fileLoaded(false, filePath, "Failed to open file");
         return;
     }
 
-    // Step 2: Parse file content
     QTextStream in(&file);
     in.setAutoDetectUnicode(true);
 
-    if (!parseLogFileContent(in)) {
-        return;  // Error or cancellation already handled
-    }
-
-    file.close();
-
-    // Step 3: Check for cancellation
-    if (cancel_requested_.loadRelaxed()) {
-       // data_->clear();
-        emit fileLoaded(false, filePath, "Loading cancelled");
-        return;
-    }
-
-    // Step 4: Buffer data and notify completion
-    bufferLoadedDataAndNotify(filePath);
-}
-
-bool LogModel::parseLogFileContent(QTextStream& in) {
     int line_number = 0;
-    LogParser parser;
 
     while (!in.atEnd() && !cancel_requested_.loadRelaxed()) {
         QString line = in.readLine();
         line_number++;
 
+        // Parse line
+        LogParser parser;
         LogParser::ParseResult result = parser.parseLine(line, line_number);
+
         if (result.success) {
+            // Add entry (thread-safe)
             data_->addEntry(result.entry);
         }
     }
 
-    return true;  // Parsing completed
-}
+    file.close();
 
-void LogModel::bufferLoadedDataAndNotify(const QString& filePath) {
-    // Calculate how many entries to buffer
-    int fetch_count = std::min(BUFFER_SIZE, static_cast<int>(data_->entryCount()));
-
-    // Create temporary buffer
-    auto temp_buffer = QSharedPointer<QVector<BufferedRow>>::create();
-    temp_buffer->reserve(fetch_count);
-
-    // Buffer entries
-    for (int i = 0; i < fetch_count; ++i) {
-        const LogEntry* entry_ptr = data_->entryAt(i);
-        if (entry_ptr) {
-            BufferedRow row = createBufferedRow(*entry_ptr, i);
-            temp_buffer->append(row);
-        }
-    }
-
-    // Use QPointer to safely access this in queued lambda
-    QPointer<LogModel> safe_this(this);
-
-    // Swap buffers on main thread, reset model, and emit fileLoaded
-    // This ensures fileLoaded is emitted after visible_rows_ is updated and model is reset
-    QMetaObject::invokeMethod(this, [safe_this, temp_buffer, filePath]() {
-        if (!safe_this) {
-            return;  // Model already destroyed
-        }
-
-        safe_this->visible_rows_.swap(*temp_buffer);
-
-        // Reset model to notify view that data has changed
-        safe_this->beginResetModel();
-        safe_this->endResetModel();
-
-        // Notify completion
-        bool success = safe_this->data_->entryCount() > 0;
+    // Check if cancelled
+    if (cancel_requested_.loadRelaxed()) {
+        // Cancelled - clear partial data
+        data_->clear();
+        emit fileLoaded(false, filePath, "Loading cancelled");
+    } else {
+        // Success - emit completion
+        bool success = data_->entryCount() > 0;
         QString error_message = success ? "" : "No valid entries found in file";
-        emit safe_this->fileLoaded(success, filePath, error_message);
-    }, Qt::QueuedConnection);
+        emit fileLoaded(success, filePath, error_message);
+
+        // Emit signal to update visible data on main thread
+        // (avoiding direct modification of visible_rows_ from worker thread)
+        emit updateVisibleData();
+    }
 }
 
 void LogModel::uninit() {
@@ -354,41 +315,34 @@ void LogModel::uninitAsync() {
         return;
     }
 
-    // Use QPointer to safely access this in async lambda
-    QPointer<LogModel> safe_this(this);
-
-    // Set cancel flag immediately to signal all async tasks
-    cancel_requested_.storeRelaxed(1);
-
     // Start async uninit
-    QFuture<void> future = QtConcurrent::run([safe_this]() {
-        if (!safe_this) {
-            return;  // Model already destroyed
-        }
+    QFuture<void> future = QtConcurrent::run([this]() {
+        // Set cancel flag
+        cancel_requested_.storeRelaxed(1);
 
         // Wait for async tasks to finish in background thread
-        if (safe_this->file_load_watcher_ && safe_this->file_load_watcher_->isRunning()) {
-            safe_this->file_load_watcher_->waitForFinished();
+        if (file_load_watcher_ && file_load_watcher_->isRunning()) {
+            file_load_watcher_->waitForFinished();
         }
 
-        if (safe_this->buffer_watcher_ && safe_this->buffer_watcher_->isRunning()) {
-            safe_this->buffer_watcher_->waitForFinished();
+        if (buffer_watcher_ && buffer_watcher_->isRunning()) {
+            buffer_watcher_->waitForFinished();
         }
 
         // Clear partial data (in background thread)
-        safe_this->data_->clear();
-        safe_this->current_file_path_.clear();
-        safe_this->is_loading_.store(false);
-        safe_this->is_cancelling_.store(false);
-        safe_this->is_buffering_.store(false);
-        safe_this->cancel_requested_.storeRelaxed(0);
+        data_->clear();
+        current_file_path_.clear();
+        is_loading_ = false;
+        is_cancelling_ = false;
+        is_buffering_ = false;
+        cancel_requested_.storeRelaxed(0);
     });
 
     uninit_watcher_->setFuture(future);
 }
 
 void LogModel::cancelLoading() {
-    if (!is_loading_.load() || is_cancelling_.exchange(true)) {
+    if (!is_loading_ || is_cancelling_.exchange(true)) {
         return; // Not loading or already cancelling
     }
 
@@ -399,22 +353,22 @@ void LogModel::cancelLoading() {
 }
 
 bool LogModel::isCancelling() const {
-    return is_cancelling_.load();
+    return is_cancelling_;
 }
 
 bool LogModel::isLoading() const {
-    return is_loading_.load();
+    return is_loading_;
 }
 
 void LogModel::clear() {
-    if (is_loading_.load() || is_buffering_.load()) {
+    if (is_loading_ || is_buffering_) {
         return;  // Don't clear while loading or buffering
     }
 
     // Clear data (main thread only, no lock needed)
     visible_rows_.clear();
     data_->clear();
-    is_cancelling_.store(false);
+    is_cancelling_ = false;
     cancel_requested_.storeRelaxed(0);
 
     // Emit signal to reset model asynchronously
@@ -427,37 +381,17 @@ const LogEntry& LogModel::entryAt(int row) const {
 
 // Internal helper: main thread only
 const LogEntry& LogModel::entryAtInternal(int row) const {
-    if (row < 0) {
+    if (row < 0 || row >= visible_rows_.size()) {
         static LogEntry empty_entry;
         return empty_entry;
     }
 
-    // Check if we're in filter mode
-    bool has_filter = current_filter_.level_filter_enabled ||
-                       current_filter_.tag_filter_enabled ||
-                       current_filter_.regex_filter_enabled;
-
-    int data_index;
-    if (has_filter) {
-        // Filter mode: get data_index from filtered_indices
-        if (row >= static_cast<int>(data_->getFilteredCount())) {
-            static LogEntry empty_entry;
-            return empty_entry;
-        }
-        data_index = static_cast<int>(data_->getFilteredIndices()[row]);
-    } else {
-        // Normal mode: use buffered rows
-        if (row >= visible_rows_.size()) {
-            static LogEntry empty_entry;
-            return empty_entry;
-        }
-        data_index = visible_rows_[row].data_index;
-    }
-
+    int data_index = visible_rows_[row].data_index;
     const LogEntry* ptr = data_->entryAt(data_index);
     if (ptr) {
         return *ptr;
-    } else {
+    }
+    else {
         static LogEntry empty_entry;
         return empty_entry;
     }
@@ -468,12 +402,9 @@ int LogModel::totalEntryCount() const {
 }
 
 void LogModel::applyFilter(const LogFilterCriteria& filter) {
-    if (isLoading()) {
+    if (isLoading() || is_buffering_) {
         return;
     }
-
-    // Allow filter application even if buffering is in progress
-    // The new filter will replace the current one
 
     // Save current filter (main thread only, no lock needed)
     current_filter_ = filter;
@@ -483,7 +414,7 @@ void LogModel::applyFilter(const LogFilterCriteria& filter) {
 }
 
 void LogModel::clearFilter() {
-    if (isLoading()) {
+    if (isLoading() || is_buffering_) {
         return;
     }
 
@@ -542,13 +473,9 @@ void LogModel::bufferRow(int data_index) {
 }
 
 void LogModel::applyFilterAsync(const LogFilterCriteria& filter) {
-    // Apply filter to data in background thread and then buffer visible data
+    // Apply filter to data in background thread
     QtConcurrent::run([this, filter]() {
-        // Apply filter to data
         data_->applyFilter(filter);
-
-        // After filter is applied, start buffering visible data on main thread
-        emit updateVisibleData();
     });
 }
 
@@ -676,7 +603,7 @@ QString LogModel::applyHighlightToString(const QString& text, size_t start, size
 
     // Escape HTML special characters and wrap with highlight
     matched = matched.toHtmlEscaped();
-    QString highlighted_part = u"<span style=\"background-color: \""_s % color % u";\">"_s % matched % u"</span>"_s;
+    QString highlighted_part = u"<span style=\"background-color: "_qs % color % u";\">"_qs % matched % u"</span>"_qs;
 
     // Use QStringBuilder for efficient concatenation
     return before % highlighted_part % after;
@@ -762,41 +689,19 @@ QString LogModel::formatDisplayRole(const QModelIndex& index) const {
 }
 
 QString LogModel::formatTooltipRole(const QModelIndex& index) const {
-    if (!index.isValid() || index.row() < 0) {
+    if (!index.isValid() || index.row() >= visible_rows_.size()) {
         return QString();
     }
 
-    // Check if we're in filter mode
-    bool has_filter = current_filter_.level_filter_enabled ||
-                       current_filter_.tag_filter_enabled ||
-                       current_filter_.regex_filter_enabled;
-
-    // Get the LogEntry
-    const LogEntry* entry_ptr = nullptr;
-
-    if (has_filter) {
-        // Filter mode: get entry from filtered_indices
-        if (index.row() >= static_cast<int>(data_->getFilteredCount())) {
-            return QString();
-        }
-        int data_index = static_cast<int>(data_->getFilteredIndices()[index.row()]);
-        entry_ptr = data_->entryAt(data_index);
-    } else {
-        // Normal mode: use buffered rows
-        if (index.row() >= visible_rows_.size()) {
-            return QString();
-        }
-        const BufferedRow& row = visible_rows_[index.row()];
-        int data_index = row.data_index;
-        entry_ptr = data_->entryAt(data_index);
-    }
-
-    if (!entry_ptr) {
+    // Direct access to data_ (no mutex needed - data_ has its own thread safety)
+    const BufferedRow& row = visible_rows_[index.row()];
+    const LogEntry* ptr = data_->entryAt(row.data_index);
+    if (!ptr) {
         return QString();
     }
 
     // Return original raw line as tooltip
-    return QString::fromStdString(entry_ptr->raw_line);
+    return QString::fromStdString(ptr->raw_line);
 }
 
 QString LogModel::generateHighlightedContent(const LogEntry& entry) const {
@@ -820,9 +725,9 @@ QString LogModel::generateHighlightedContent(const LogEntry& entry) const {
 
             // Escape HTML special characters
             matched = matched.toHtmlEscaped();
-            QString highlighted_part = u"<span style=\"background-color: \""_s
+            QString highlighted_part = u"<span style=\"background-color: "_qs
                                      % highlight.color.name()
-                                     % u";\">"_s % matched % u"</span>"_s;
+                                     % u";\">"_qs % matched % u"</span>"_qs;
 
             // Use QStringBuilder for efficient concatenation
             highlighted_text = before % highlighted_part % after;
@@ -833,42 +738,19 @@ QString LogModel::generateHighlightedContent(const LogEntry& entry) const {
 }
 
 QVariant LogModel::formatForegroundRole(const QModelIndex& index) const {
-    if (!index.isValid() || !color_scheme_ || index.row() < 0) {
+    if (!index.isValid() || !color_scheme_) {
         return QVariant();
     }
 
-    // Check if we're in filter mode
-    bool has_filter = current_filter_.level_filter_enabled ||
-                       current_filter_.tag_filter_enabled ||
-                       current_filter_.regex_filter_enabled;
-
-    // Get the LogEntry
-    const LogEntry* entry_ptr = nullptr;
-
-    if (has_filter) {
-        // Filter mode: get entry from filtered_indices
-        if (index.row() >= static_cast<int>(data_->getFilteredCount())) {
-            return QVariant();
-        }
-        int data_index = static_cast<int>(data_->getFilteredIndices()[index.row()]);
-        entry_ptr = data_->entryAt(data_index);
-    } else {
-        // Normal mode: use buffered rows
-        if (index.row() >= visible_rows_.size()) {
-            return QVariant();
-        }
-        const BufferedRow& row = visible_rows_[index.row()];
-        int data_index = row.data_index;
-        entry_ptr = data_->entryAt(data_index);
-    }
-
-    if (!entry_ptr) {
+    // Check boundary before accessing visible_rows_
+    if (index.row() >= visible_rows_.size()) {
         return QVariant();
     }
 
     // Apply color scheme based on log level
     QColor color;
-    QString level_lower = QString::fromStdString(entry_ptr->level).toLower();
+    const BufferedRow& row = visible_rows_[index.row()];
+    QString level_lower = row.level.toLower();
 
     if (level_lower == "info") {
         color = color_scheme_->info_color;

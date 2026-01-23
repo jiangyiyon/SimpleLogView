@@ -296,44 +296,6 @@ TEST_F(TestParsedLogData, ApplyFilterWithNoMatchesReturnsEmpty) {
     EXPECT_EQ(data->getFilteredCount(), 0);
 }
 
-// Test: Signal dataChanged is emitted on addEntry
-TEST_F(TestParsedLogData, SignalDataChangedEmittedOnAddEntry) {
-    QSignalSpy spy(data, &ParsedLogData::dataChanged);
-
-    data->addEntry(createValidEntry(1, "info", "Network"));
-
-    EXPECT_EQ(spy.count(), 1);
-}
-
-// Test: Signal dataChanged is emitted on clear
-TEST_F(TestParsedLogData, SignalDataChangedEmittedOnClear) {
-    data->addEntry(createValidEntry(1, "info", "Network"));
-
-    QSignalSpy spy(data, &ParsedLogData::dataChanged);
-    data->clear();
-
-    EXPECT_EQ(spy.count(), 1);
-}
-
-// Test: Signal filterApplied is emitted on applyFilter
-TEST_F(TestParsedLogData, SignalFilterAppliedEmittedOnApplyFilter) {
-    data->addEntry(createValidEntry(1, "info", "Network"));
-    data->addEntry(createValidEntry(2, "error", "Database"));
-
-    QSignalSpy spy(data, &ParsedLogData::filterApplied);
-
-    LogFilterCriteria filter;
-    filter.selected_levels = {"info"};
-    filter.level_filter_enabled = true;
-    data->applyFilter(filter);
-
-    EXPECT_EQ(spy.count(), 1);
-
-    QList<QVariant> arguments = spy.takeFirst();
-    size_t match_count = arguments[0].toULongLong();
-    EXPECT_EQ(match_count, 1);
-}
-
 // Test: Thread safety - multiple threads add entries
 TEST_F(TestParsedLogData, ThreadSafetyMultipleThreadsAddEntries) {
     const int thread_count = 4;

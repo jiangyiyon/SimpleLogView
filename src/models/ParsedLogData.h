@@ -71,10 +71,6 @@ public:
     void clear();
     void applyFilter(const LogFilterCriteria& filter);
 
-signals:
-    void dataChanged();
-    void filterApplied(size_t match_count);
-
 private:
 
 private:
