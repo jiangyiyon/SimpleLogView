@@ -1,0 +1,3 @@
+set(CMAKE_DISABLE_FIND_PACKAGE_Vulkan TRUE) 
+set(CMAKE_DISABLE_FIND_PACKAGE_WrapVulkanHeaders TRUE) 
+set(CMAKE_DISABLE_FIND_PACKAGE_WrapVulkanHeaders-glslangValidator TRUE) 

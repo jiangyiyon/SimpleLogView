@@ -111,8 +111,8 @@ void LogTableModel::fetchMore(const QModelIndex& parent) {
         return;
     }
 
-    // Signal core model to buffer more data
-    emit core_model_->updateVisibleData();
+    // Signal core model to buffer more data (append to existing buffer)
+    core_model_->fetchMoreData();
 }
 
 QString LogTableModel::formatDisplayRole(const QModelIndex& index) const {

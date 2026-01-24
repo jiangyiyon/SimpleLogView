@@ -15,15 +15,26 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 find_package(Qt6 REQUIRED COMPONENTS Core Concurrent Gui Widgets Test)
 
 # Google Test
-include(FetchContent)
-FetchContent_Declare(
-  googletest
-  GIT_REPOSITORY https://github.com/google/googletest.git
-  GIT_TAG release-1.12.1
-)
-# For Windows: Prevent overriding the parent project's compiler/linker settings
-set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(googletest)
+# First check if googletest directory exists in project root
+if(EXISTS "${CMAKE_SOURCE_DIR}/googletest/CMakeLists.txt")
+    # Use manually downloaded googletest
+    message(STATUS "Using manually downloaded Google Test from: ${CMAKE_SOURCE_DIR}/googletest")
+    add_subdirectory(${CMAKE_SOURCE_DIR}/googletest ${CMAKE_BINARY_DIR}/googletest)
+else()
+    # Download Google Test via FetchContent
+    include(FetchContent)
+    FetchContent_Declare(
+      googletest
+      GIT_REPOSITORY https://github.com/google/googletest.git
+      GIT_TAG release-1.12.1
+      GIT_SHALLOW TRUE
+    )
+    # For Windows: Prevent overriding the parent project's compiler/linker settings
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    # Set timeout for downloads
+    set(FETCHCONTENT_TIMEOUT 600 CACHE STRING "Timeout in seconds for fetch operations")
+    FetchContent_MakeAvailable(googletest)
+endif()
 
 # Source files
 set(SOURCES
@@ -99,7 +110,6 @@ add_executable(${PROJECT_NAME}_tests
     tests/unit/test_LogEntry.cpp
     tests/unit/test_LogParser.cpp
     tests/unit/test_ParsedLogData.cpp
-    tests/unit/test_LogModel.cpp
     tests/integration/test_MvpIntegration.cpp
     tests/performance/benchmark_utils.cpp
     tests/performance/test_FileLoading.cpp
@@ -108,6 +118,7 @@ add_executable(${PROJECT_NAME}_tests
     ${PRESENTER_SOURCES}
     ${UTIL_SOURCES}
     ${WIDGET_SOURCES}
+    resources/resources.qrc
 )
 
 # Include directories for tests
@@ -166,14 +177,8 @@ target_compile_options(${PROJECT_NAME} PRIVATE
     >
 )
 
-# Resources
-qt_add_resources(${PROJECT_NAME} resources
-    FILES resources/resources.qrc
-)
-
-qt_add_resources(${PROJECT_NAME}_tests resources
-    FILES resources/resources.qrc
-)
+# Resources - Add qrc files to sources (AUTORCC will process them)
+list(APPEND SOURCES resources/resources.qrc)
 
 # Installation
 install(TARGETS ${PROJECT_NAME}

@@ -11,6 +11,7 @@
 #include <QApplication>
 #include <memory>
 #include "../utils/LogParser.h"
+#include "../utils/FileReader.h"
 
 #undef min
 #undef max
@@ -51,8 +52,9 @@ LogModelCore::LogModelCore(QObject* parent)
             }, Qt::QueuedConnection);
 
     // Connect updateVisibleData signal
+    // Note: This signal is now only used for replacement mode (filter changes)
     connect(this, &LogModelCore::updateVisibleData, this, [this]() {
-        bufferVisibleDataAsync();
+        bufferVisibleDataAsync(false); // Default to replace mode
     }, Qt::QueuedConnection);
 }
 
@@ -119,11 +121,7 @@ int LogModelCore::filteredEntryCount() const {
 
 void LogModelCore::clear() {
     visible_rows_.clear();  // Main thread only, no lock needed
-
-    {
-        QMutexLocker locker(&mutex_);
-        current_filter_ = LogFilterCriteria();
-    }
+    current_filter_ = LogFilterCriteria();  // Main thread only, no lock needed
     data_->clear();
     current_file_path_.clear();
 }
@@ -139,11 +137,7 @@ void LogModelCore::loadFile(const QString& filePath) {
 
     // Clear previous data
     visible_rows_.clear();  // Main thread only, no lock needed
-
-    {
-        QMutexLocker locker(&mutex_);
-        current_filter_ = LogFilterCriteria();
-    }
+    current_filter_ = LogFilterCriteria();  // Main thread only, no lock needed
 
     data_->clear();
     cancel_requested_.storeRelaxed(0);
@@ -159,35 +153,34 @@ void LogModelCore::loadFile(const QString& filePath) {
 }
 
 void LogModelCore::loadFileAsync(const QString& filePath) {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    FileReader reader(filePath);
+    if (!reader.open()) {
         emit fileLoaded(false, filePath, "Failed to open file");
         return;
     }
 
-    QTextStream in(&file);
-    in.setAutoDetectUnicode(true);
-
-    if (!parseLogFileContent(in)) {
+    if (!parseLogFileContent(reader)) {
         return;
     }
 
-    file.close();
+    reader.close();
 
     if (cancel_requested_.loadRelaxed()) {
         emit fileLoaded(false, filePath, "Loading cancelled");
         return;
     }
 
-    bufferLoadedDataAndNotify(filePath);
+    // Copy filter on main thread before calling async function
+    LogFilterCriteria filter_copy = current_filter_;
+    bufferLoadedDataAndNotify(filePath, std::move(filter_copy));
 }
 
-bool LogModelCore::parseLogFileContent(QTextStream& in) {
+bool LogModelCore::parseLogFileContent(FileReader& reader) {
     int line_number = 0;
     LogParser parser;
 
-    while (!in.atEnd() && !cancel_requested_.loadRelaxed()) {
-        QString line = in.readLine();
+    while (!reader.atEnd() && !cancel_requested_.loadRelaxed()) {
+        QString line = reader.readLine();
         line_number++;
 
         LogParser::ParseResult result = parser.parseLine(line, line_number);
@@ -199,7 +192,8 @@ bool LogModelCore::parseLogFileContent(QTextStream& in) {
     return !cancel_requested_.loadRelaxed();
 }
 
-void LogModelCore::bufferLoadedDataAndNotify(const QString& filePath) {
+void LogModelCore::bufferLoadedDataAndNotify(const QString& filePath, LogFilterCriteria&& filter) {
+    // Always use replace mode for initial load (append_mode = false)
     int fetch_count = std::min(BUFFER_SIZE, static_cast<int>(data_->entryCount()));
 
     auto temp_buffer = QSharedPointer<QVector<BufferedRow>>::create();
@@ -208,7 +202,7 @@ void LogModelCore::bufferLoadedDataAndNotify(const QString& filePath) {
     for (int i = 0; i < fetch_count; ++i) {
         const LogEntry* entry_ptr = data_->entryAt(i);
         if (entry_ptr) {
-            BufferedRow row = createBufferedRow(*entry_ptr, i);
+            BufferedRow row = createBufferedRow(*entry_ptr, i, filter);
             temp_buffer->append(row);
         }
     }
@@ -275,10 +269,7 @@ void LogModelCore::uninitAsync() {
         }
 
         safe_this->data_->clear();
-        {
-            QMutexLocker locker(&safe_this->mutex_);
-            safe_this->current_file_path_.clear();
-        }
+        safe_this->current_file_path_.clear();  // Main thread only, no lock needed
         safe_this->is_loading_.store(false);
         safe_this->is_cancelling_.store(false);
         safe_this->is_buffering_.store(false);
@@ -289,11 +280,11 @@ void LogModelCore::uninitAsync() {
 }
 
 void LogModelCore::applyFilter(const LogFilterCriteria& filter) {
-    // Update current filter
-    {
-        QMutexLocker locker(&mutex_);
-        current_filter_ = filter;
-    }
+    // Update current filter (main thread only, no lock needed)
+    current_filter_ = filter;
+
+    // Clear buffered data when filter changes
+    visible_rows_.clear();
 
     // Apply filter in background
     applyFilterAsync(filter);
@@ -314,43 +305,43 @@ void LogModelCore::clearFilter() {
 }
 
 bool LogModelCore::hasActiveFilter() const {
-    QMutexLocker locker(&mutex_);
     return current_filter_.level_filter_enabled ||
            current_filter_.tag_filter_enabled ||
            current_filter_.regex_filter_enabled;
 }
 
-void LogModelCore::bufferVisibleDataAsync() {
+void LogModelCore::bufferVisibleDataAsync(bool append_mode) {
     if (is_buffering_.exchange(true)) {
         return;
     }
 
     emit bufferingStateChanged(true);
 
-    // Check filter status before passing to worker thread
-    bool has_filter;
-    {
-        QMutexLocker locker(&mutex_);
-        has_filter = current_filter_.level_filter_enabled ||
-                     current_filter_.tag_filter_enabled ||
-                     current_filter_.regex_filter_enabled;
-    }
+    // Copy filter on main thread (no lock needed, current_filter_ is main thread only)
+    LogFilterCriteria filter_copy = current_filter_;
+    int start_offset = append_mode ? visible_rows_.size() : 0;
 
     QPointer<LogModelCore> safe_this(this);
-    QFuture<void> future = QtConcurrent::run([this, safe_this, has_filter]() {
+    QFuture<void> future = QtConcurrent::run([this, safe_this, filter = std::move(filter_copy), start_offset, append_mode]() {
         auto buffer = QSharedPointer<QVector<BufferedRow>>::create();
         buffer->reserve(BUFFER_SIZE);
 
-        if (has_filter) {
-            bufferFilteredData(buffer);
+        if (filter.level_filter_enabled ||
+            filter.tag_filter_enabled ||
+            filter.regex_filter_enabled) {
+            bufferFilteredData(buffer, filter, start_offset);
         } else {
-            bufferUnfilteredData(buffer);
+            bufferUnfilteredData(buffer, filter, start_offset);
         }
 
-        // Schedule swap buffers on main thread
+        // Schedule update on main thread
         if (safe_this) {
-            QMetaObject::invokeMethod(safe_this, [safe_this, buffer]() {
-                safe_this->visible_rows_.swap(*buffer);  // Main thread only, no lock needed
+            QMetaObject::invokeMethod(safe_this, [safe_this, buffer, append_mode]() {
+                if (append_mode) {
+                    safe_this->visible_rows_.append(*buffer);
+                } else {
+                    safe_this->visible_rows_.swap(*buffer);
+                }
             }, Qt::QueuedConnection);
         }
     });
@@ -359,37 +350,43 @@ void LogModelCore::bufferVisibleDataAsync() {
 }
 
 
-void LogModelCore::bufferFilteredData(QSharedPointer<QVector<BufferedRow>> buffer) {
+void LogModelCore::bufferFilteredData(QSharedPointer<QVector<BufferedRow>> buffer,
+                                        const LogFilterCriteria& filter, int start_offset) {
     const std::vector<size_t>& filtered_indices = data_->getFilteredIndices();
-    int fetch_count = std::min(BUFFER_SIZE, static_cast<int>(filtered_indices.size()));
+    int total_count = static_cast<int>(filtered_indices.size());
+    int fetch_count = std::min(BUFFER_SIZE, total_count - start_offset);
     buffer->reserve(fetch_count);
 
     for (int i = 0; i < fetch_count; ++i) {
-        size_t data_index = filtered_indices[i];
+        size_t data_index = filtered_indices[start_offset + i];
         const LogEntry* entry_ptr = data_->entryAt(data_index);
 
         if (entry_ptr) {
-            BufferedRow row = createBufferedRow(*entry_ptr, static_cast<int>(data_index));
+            BufferedRow row = createBufferedRow(*entry_ptr, static_cast<int>(data_index), filter);
             buffer->append(row);
         }
     }
 }
 
-void LogModelCore::bufferUnfilteredData(QSharedPointer<QVector<BufferedRow>> buffer) {
-    int fetch_count = std::min(BUFFER_SIZE, static_cast<int>(data_->entryCount()));
+void LogModelCore::bufferUnfilteredData(QSharedPointer<QVector<BufferedRow>> buffer,
+                                         const LogFilterCriteria& filter, int start_offset) {
+    int total_count = static_cast<int>(data_->entryCount());
+    int fetch_count = std::min(BUFFER_SIZE, total_count - start_offset);
     buffer->reserve(fetch_count);
 
     for (int i = 0; i < fetch_count; ++i) {
-        const LogEntry* entry_ptr = data_->entryAt(i);
+        const LogEntry* entry_ptr = data_->entryAt(start_offset + i);
 
         if (entry_ptr) {
-            BufferedRow row = createBufferedRow(*entry_ptr, i);
+            BufferedRow row = createBufferedRow(*entry_ptr, start_offset + i, filter);
             buffer->append(row);
         }
     }
 }
 
-LogModelCore::BufferedRow LogModelCore::createBufferedRow(const LogEntry& entry, int data_index) {
+LogModelCore::BufferedRow LogModelCore::createBufferedRow(const LogEntry& entry,
+                                                          int data_index,
+                                                          const LogFilterCriteria& filter) {
     BufferedRow row;
     row.data_index = data_index;
     row.level = QString::fromStdString(entry.level);
@@ -398,8 +395,8 @@ LogModelCore::BufferedRow LogModelCore::createBufferedRow(const LogEntry& entry,
     row.thread_id = QString::number(entry.thread_id);
     row.tag = QString::fromStdString(entry.tag);
 
-    if (current_filter_.regex_filter_enabled) {
-        row.content = generateHighlightedContentForEntry(entry);
+    if (filter.regex_filter_enabled) {
+        row.content = generateHighlightedContentForEntry(entry, filter);
     } else {
         row.content = QString::fromStdString(entry.content);
     }
@@ -407,8 +404,9 @@ LogModelCore::BufferedRow LogModelCore::createBufferedRow(const LogEntry& entry,
     return row;
 }
 
-QString LogModelCore::generateHighlightedContentForEntry(const LogEntry& entry) const {
-    const QRegularExpression& regex = current_filter_.getCompiledRegex();
+QString LogModelCore::generateHighlightedContentForEntry(const LogEntry& entry,
+                                                           const LogFilterCriteria& filter) const {
+    const QRegularExpression& regex = filter.getCompiledRegex();
 
     if (!regex.isValid()) {
         return QString::fromStdString(entry.content);
@@ -416,7 +414,7 @@ QString LogModelCore::generateHighlightedContentForEntry(const LogEntry& entry) 
 
     QString content_text = QString::fromStdString(entry.content);
     QString highlighted_text = content_text;
-    const QString& color_name = current_filter_.regex_highlight_color.name();
+    const QString& color_name = filter.regex_highlight_color.name();
 
     QVector<QPair<size_t, size_t>> matches;
     QRegularExpressionMatchIterator it = regex.globalMatch(content_text);
@@ -506,4 +504,9 @@ void LogModelCore::setColorScheme(const ColorScheme& scheme) {
 
 const ColorScheme* LogModelCore::colorScheme() const {
     return color_scheme_.get();
+}
+
+void LogModelCore::fetchMoreData() {
+    // Explicitly use append mode for fetchMore
+    bufferVisibleDataAsync(true);
 }

@@ -21,6 +21,7 @@ $vsInstalled = $false
 $vsVersions = @(
     @{ Year = "2026"; RegKey = "HKLM:\SOFTWARE\Microsoft\VisualStudio\19.0\Setup\VC"; Generator = "Visual Studio 19 2026" },
     @{ Year = "2024"; RegKey = "HKLM:\SOFTWARE\Microsoft\VisualStudio\18.0\Setup\VC"; Generator = "Visual Studio 18 2024" },
+    @{ Year = "2024"; RegKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\18.0\Setup\VC"; Generator = "Visual Studio 18 2024" },
     @{ Year = "2022"; RegKey = "HKLM:\SOFTWARE\Microsoft\VisualStudio\17.0\Setup\VC"; Generator = "Visual Studio 17 2022" },
     @{ Year = "2019"; RegKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\16.0\Setup\VC"; Generator = "Visual Studio 16 2019" }
 )

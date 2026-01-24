@@ -7,7 +7,6 @@
 #include <QFutureWatcher>
 #include <QFuture>
 #include <QPointer>
-#include <QMutex>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -15,6 +14,7 @@
 #include "ParsedLogData.h"
 #include "ColorScheme.h"
 #include "LogFilterCriteria.h"
+#include "../utils/FileReader.h"
 
 /**
  * @brief Core log data model without Qt UI dependencies
@@ -64,6 +64,7 @@ public:
 
     // Filter operations
     void applyFilter(const LogFilterCriteria& filter);
+    void fetchMoreData();
     void clearFilter();
     bool hasActiveFilter() const;
     int filteredEntryCount() const;
@@ -88,8 +89,7 @@ private:
     QPointer<ParsedLogData> data_;
     std::unique_ptr<ColorScheme> color_scheme_;
     QVector<BufferedRow> visible_rows_;  // Main thread only
-    LogFilterCriteria current_filter_;
-    mutable QMutex mutex_;  // Protects current_filter_
+    LogFilterCriteria current_filter_;  // Main thread only, no lock needed
 
     // Loading state
     std::atomic_bool is_loading_;
@@ -104,25 +104,25 @@ private:
     QAtomicInt cancel_requested_;
 
     // Helper methods
-    QString generateHighlightedContentForEntry(const LogEntry& entry) const;
     QString applyHighlightToString(const QString& text, size_t start, size_t end,
                                 const QString& color) const;
 
     // Async operations
     void loadFileAsync(const QString& filePath);
     void applyFilterAsync(const LogFilterCriteria& filter);
-    void bufferVisibleDataAsync();
+    void bufferVisibleDataAsync(bool append_mode = false);
     void uninitAsync();
     void cleanupResources();
 
     // Buffering helper methods (worker thread)
-    void bufferFilteredData(QSharedPointer<QVector<BufferedRow>> buffer);
-    void bufferUnfilteredData(QSharedPointer<QVector<BufferedRow>> buffer);
-    BufferedRow createBufferedRow(const LogEntry& entry, int data_index);
+    void bufferFilteredData(QSharedPointer<QVector<BufferedRow>> buffer, const LogFilterCriteria& filter, int start_offset = 0);
+    void bufferUnfilteredData(QSharedPointer<QVector<BufferedRow>> buffer, const LogFilterCriteria& filter, int start_offset = 0);
+    BufferedRow createBufferedRow(const LogEntry& entry, int data_index, const LogFilterCriteria& filter);
+    QString generateHighlightedContentForEntry(const LogEntry& entry, const LogFilterCriteria& filter) const;
 
     // File loading helpers
-    bool parseLogFileContent(QTextStream& in);
-    void bufferLoadedDataAndNotify(const QString& filePath);
+    bool parseLogFileContent(FileReader& reader);
+    void bufferLoadedDataAndNotify(const QString& filePath, LogFilterCriteria&& filter);
 
     // Buffer size for lazy loading
     static constexpr int BUFFER_SIZE = 100;
