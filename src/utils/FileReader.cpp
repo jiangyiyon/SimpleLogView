@@ -9,6 +9,14 @@
 // Non-Windows implementation uses QFile
 #endif
 
+namespace {
+    // Constants for file operations
+    constexpr char NEWLINE_CHAR = '\n';
+    constexpr int NOT_FOUND = -1;
+    constexpr int CHAR_SKIP_AFTER_NEWLINE = 1;
+    constexpr qint64 INVALID_POSITION = -1;
+}
+
 /**
  * @brief Interface for platform-specific file reader implementations
  */
@@ -145,8 +153,8 @@ public:
         }
 
         // Find next newline
-        int nextNewline = buffer_.indexOf('\n', static_cast<int>(currentPos_));
-        if (nextNewline == -1) {
+        int nextNewline = buffer_.indexOf(NEWLINE_CHAR, static_cast<int>(currentPos_));
+        if (nextNewline == NOT_FOUND) {
             // No more newlines, read remaining data
             QString line = QString::fromUtf8(buffer_.mid(static_cast<int>(currentPos_)));
             currentPos_ = fileSize_;
@@ -155,7 +163,7 @@ public:
 
         // Read line including newline
         QString line = QString::fromUtf8(buffer_.mid(static_cast<int>(currentPos_), nextNewline - static_cast<int>(currentPos_)));
-        currentPos_ = nextNewline + 1;
+        currentPos_ = nextNewline + CHAR_SKIP_AFTER_NEWLINE;
         return line;
     }
 
@@ -172,7 +180,7 @@ public:
     }
 
     bool seek(qint64 pos) override {
-        if (!isOpen() || pos < 0 || pos > fileSize_) {
+        if (!isOpen() || pos < INVALID_POSITION || pos > static_cast<qint64>(fileSize_)) {
             return false;
         }
 
